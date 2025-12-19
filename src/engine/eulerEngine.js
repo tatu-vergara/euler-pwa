@@ -18,15 +18,16 @@ export function makeInitialState({ startDigit }) {
   // startDigit: 1 = primer decimal (primer dígito del archivo ya normalizado)
   const startIndex = Math.max(0, (Number(startDigit) || 1) - 1);
 
-  return {
+    return {
     startIndex,
-    index: startIndex,          // índice actual (0-based) del dígito que toca adivinar
+    index: startIndex,
     correctInRun: 0,
     missesInRow: 0,
+    totalMisses: 0,
     currentStreak: 0,
     bestStreak: 0,
     revealText: "",
-  };
+    };
 }
 
 export function expectedDigit(digits, state) {
@@ -57,6 +58,9 @@ export function submitDigit(digits, state, digit) {
       ...state,
       index: nextIndex,
       correctInRun: state.correctInRun + 1,
+      missesInRow: state.missesInRow + 1,
+      totalMisses: state.totalMisses + 1,
+      currentStreak: 0,
       missesInRow: 0,
       currentStreak,
       bestStreak: Math.max(state.bestStreak, currentStreak),

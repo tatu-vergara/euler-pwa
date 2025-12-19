@@ -13,35 +13,52 @@ export default function TrainingScreen({ config, onBack }) {
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
   const [state, setState] = useState(() => makeInitialState(config));
+  const [flash, setFlash] = useState("none"); // "none" | "good" | "bad"
+  const flashRef = useRef(null);
+  const [bestAllTime, setBestAllTime] = useState(0);
+
 
   // timer
   const [seconds, setSeconds] = useState(0);
   const timerRef = useRef(null);
 
-  // Cuando entras a Training, carga dígitos y resetea state
-  useEffect(() => {
-    let alive = true;
-    setLoading(true);
-    setErr("");
+// 1) Cuando entras a Training, carga dígitos y resetea state
+useEffect(() => {
+  let alive = true;
+  setLoading(true);
+  setErr("");
 
-    loadEulerDigits()
-      .then((d) => {
-        if (!alive) return;
-        setDigits(d);
-        setState(makeInitialState(config));
-        setSeconds(0);
-        setLoading(false);
-      })
-      .catch((e) => {
-        if (!alive) return;
-        setErr(String(e?.message || e));
-        setLoading(false);
-      });
+  loadEulerDigits()
+    .then((d) => {
+      if (!alive) return;
+      setDigits(d);
+      setState(makeInitialState(config));
 
-    return () => {
-      alive = false;
-    };
-  }, [config.startDigit]);
+      const saved = Number(localStorage.getItem("euler_best_streak") || 0);
+      setBestAllTime(saved);
+
+      setSeconds(0);
+      setLoading(false);
+    })
+    .catch((e) => {
+      if (!alive) return;
+      setErr(String(e?.message || e));
+      setLoading(false);
+    });
+
+  return () => {
+    alive = false;
+  };
+}, [config.startDigit]);
+
+// 2) Persistir best streak all-time
+useEffect(() => {
+  if (state.bestStreak > bestAllTime) {
+    setBestAllTime(state.bestStreak);
+    localStorage.setItem("euler_best_streak", String(state.bestStreak));
+  }
+}, [state.bestStreak, bestAllTime]);
+
 
   // Timer start/stop según config.showTimer
   useEffect(() => {
@@ -65,13 +82,28 @@ export default function TrainingScreen({ config, onBack }) {
 
   const currentIndexHuman = state.index + 1; // 1-based “digit number”
   const prev4 = useMemo(() => (digits ? displayWindow(digits, state, 4) : ["", "", "", ""]), [digits, state]);
+//   const totalAttempts = state.correctInRun + state.totalMisses;
+//   const accuracy = totalAttempts > 0 ? Math.round((state.correctInRun / totalAttempts) * 100) : 100;
+
 
   const blankChar = "□";
 
-  function pressDigit(d) {
-    if (!digits) return;
-    setState((s) => submitDigit(digits, s, d));
-  }
+function pressDigit(d) {
+  if (!digits) return;
+
+  setState((s) => {
+    const beforeIndex = s.index;
+    const next = submitDigit(digits, s, d);
+
+    const didAdvance = next.index !== beforeIndex;
+    setFlash(didAdvance ? "good" : "bad");
+
+    if (flashRef.current) clearTimeout(flashRef.current);
+    flashRef.current = setTimeout(() => setFlash("none"), 140);
+
+    return next;
+  });
+}
 
   function handleReveal() {
     if (config.hardMode) return;
@@ -121,7 +153,15 @@ export default function TrainingScreen({ config, onBack }) {
         {prev4.map((x, i) => (
           <div key={i} style={styles.cell}>{x || ""}</div>
         ))}
-        <div style={styles.blankBox}>{blankChar}</div>
+        <div
+            style={{
+                ...styles.blankBox,
+                ...(flash === "good" ? styles.blankGood : {}),
+                ...(flash === "bad" ? styles.blankBad : {}),
+            }}
+            >
+            {blankChar}
+        </div>
       </div>
 
       {/* Timer */}
@@ -132,11 +172,11 @@ export default function TrainingScreen({ config, onBack }) {
       {/* Counters */}
       <div style={styles.counters}>
         <div style={{ opacity: 0.8 }}>Correct: {state.correctInRun}</div>
-        <div style={{ opacity: 0.8 }}>Misses: {state.missesInRow}</div>
+        <div style={{ opacity: 0.8 }}>Misses: {state.totalMisses}</div>
       </div>
 
       <div style={styles.streak}>
-        Streak: {state.currentStreak} &nbsp; Best: {state.bestStreak}
+        Streak: {state.currentStreak}  Best: {state.bestStreak}  All-time: {bestAllTime}
       </div>
 
       <div style={styles.revealText}>{state.revealText}</div>
@@ -234,6 +274,15 @@ const styles = {
     border: "1px solid rgba(255,255,255,0.22)",
     background: "rgba(255,255,255,0.10)",
   },
+  blankGood: {
+  border: "1px solid rgba(120,255,180,0.55)",
+  background: "rgba(120,255,180,0.12)",
+},
+  blankBad: {
+  border: "1px solid rgba(255,140,140,0.60)",
+  background: "rgba(255,140,140,0.12)",
+},
+
   timer: {
     minHeight: 18,
     textAlign: "center",
@@ -284,3 +333,4 @@ const styles = {
     border: "1px solid rgba(255,255,255,0.18)",
   },
 };
+
