@@ -82,10 +82,72 @@ useEffect(() => {
   }, [config.showTimer]);
 
   const currentIndexHuman = state.index + 1; // 1-based "decimal number"
-  const prev4 = useMemo(
-    () => (digits ? displayWindow(digits, state, 4, config.hardMode) : ["", "", "", ""]),
-    [digits, state, config.hardMode]
-  );
+  // Referencia al contenedor scrolleable
+  const stripRef = useRef(null);
+  const userScrollingRef = useRef(false);
+
+  // --- Drag scroll (desktop) ---
+// --- Drag scroll (desktop) con Pointer Events ---
+const dragRef = useRef({ active: false, startX: 0, startScrollLeft: 0 });
+
+const onStripPointerDown = (e) => {
+  const el = stripRef.current;
+  if (!el) return;
+
+  dragRef.current.active = true;
+  dragRef.current.startX = e.clientX;
+  dragRef.current.startScrollLeft = el.scrollLeft;
+
+  // captura el puntero para seguir recibiendo move aunque salgas del div
+  el.setPointerCapture?.(e.pointerId);
+};
+
+const onStripPointerMove = (e) => {
+  const el = stripRef.current;
+  if (!el || !dragRef.current.active) return;
+
+  const dx = e.clientX - dragRef.current.startX;
+  el.scrollLeft = dragRef.current.startScrollLeft - dx;
+};
+
+const onStripPointerUp = (e) => {
+  dragRef.current.active = false;
+  const el = stripRef.current;
+  el?.releasePointerCapture?.(e.pointerId);
+};
+
+
+  // Calcula los dígitos anteriores (máx 100)
+  const stripDigits = useMemo(() => {
+    if (!digits) return [];
+
+    const isHard = !!config.hardMode;
+    const minStart = isHard ? (state.startIndex ?? 0) : 0;
+
+    const start = Math.max(minStart, state.index - 100);
+    const end = state.index; // no incluye el actual
+
+    // ✅ orden normal (antiguo → nuevo)
+    return digits.slice(start, end).split("");
+  }, [digits, state.index, state.startIndex, config.hardMode]);
+
+
+  // Auto-scroll al final cuando avanzas
+  useEffect(() => {
+    const el = stripRef.current;
+    if (!el) return;
+
+    // si el usuario está explorando hacia atrás, no forzar scroll
+    if (userScrollingRef.current) return;
+
+    el.scrollLeft = el.scrollWidth;
+  }, [stripDigits.length]);
+
+  useEffect(() => {
+  // cuando el juego avanza (nuevo dígito), volvemos a modo auto
+  userScrollingRef.current = false;
+}, [state.index]);
+
 //   const totalAttempts = state.correctInRun + state.totalMisses;
 //   const accuracy = totalAttempts > 0 ? Math.round((state.correctInRun / totalAttempts) * 100) : 100;
 
@@ -145,6 +207,7 @@ function pressDigit(d) {
     );
   }
 
+  
   return (
     <div style={styles.container}>
       <div style={styles.topBar}>
@@ -152,21 +215,38 @@ function pressDigit(d) {
         <div style={{ opacity: 0.85 }}>Decimal {currentIndexHuman}</div>
       </div>
 
-      {/* Display */}
-      <div style={styles.displayRow}>
-        {prev4.map((x, i) => (
-          <div key={i} style={styles.cell}>{x || ""}</div>
-        ))}
-        <div
-            style={{
-                ...styles.blankBox,
-                ...(flash === "good" ? styles.blankGood : {}),
-                ...(flash === "bad" ? styles.blankBad : {}),
-            }}
-            >
-            {blankChar}
-        </div>
-      </div>
+  {/* Display (scrollable strip up to 100 previous) */}
+  <div style={styles.displayStripWrap}>
+    <div
+      ref={stripRef}
+      style={styles.displayStrip}
+      className="hide-scrollbar"
+      onPointerDown={(e) => {
+        userScrollingRef.current = true;
+        onStripPointerDown(e);
+      }}
+      onPointerMove={onStripPointerMove}
+      onPointerUp={onStripPointerUp}
+      onPointerCancel={onStripPointerUp}
+    >
+      {stripDigits.map((x, i) => (
+        <div key={i} style={styles.stripCell}>{x}</div>
+      ))}
+    </div>
+
+    <div
+      style={{
+        ...styles.blankBox,
+        ...(flash === "good" ? styles.blankGood : {}),
+        ...(flash === "bad" ? styles.blankBad : {}),
+      }}
+    >
+      {blankChar}
+    </div>
+  </div>
+
+
+
 
       {/* Timer */}
       <div style={styles.timer}>
@@ -264,6 +344,7 @@ container: {
     fontWeight: 700,
     border: "1px solid rgba(255,255,255,0.18)",
     background: "rgba(255,255,255,0.06)",
+    flexShrink: 0, // ✅ CLAVE: obliga overflow y permite scroll
   },
   blankBox: {
     width: 62,
@@ -335,5 +416,45 @@ container: {
     color: "#fff",
     border: "1px solid rgba(255,255,255,0.18)",
   },
+  displayStripWrap: {
+  display: "flex",
+  alignItems: "center",
+  gap: 12,
+  padding: 10,
+  minWidth: 0,
+},
+
+displayStrip: {
+  flex: 1,
+  display: "flex",
+  gap: 10,
+  overflowX: "auto",
+  WebkitOverflowScrolling: "touch",
+  minWidth: 0,
+  justifyContent: "flex-end",
+  touchAction: "pan-x",
+  cursor: "grab",
+  userSelect: "none",
+  scrollbarWidth: "none",
+  msOverflowStyle: "none",
+},
+
+
+stripCell: {
+  width: 62,
+  height: 62,
+  borderRadius: 12,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  fontSize: 34,
+  fontWeight: 700,
+  border: "1px solid rgba(255,255,255,0.18)",
+  background: "rgba(255,255,255,0.06)",
+  flexShrink: 0,       // 🔥 sin esto no hay overflow => no hay scroll
+},
+
+
 };
+
 

@@ -48,6 +48,8 @@ export function makeInitialState({ startDigit }) {
     currentStreak: 0,
     bestStreak: 0,
     revealText: "",
+    history: [],
+    historyOffset: 0,
     };
 }
 
@@ -84,6 +86,9 @@ export function submitDigit(digits, state, digit) {
     const nextIndex = state.index + 1;
     const currentStreak = state.currentStreak + 1;
 
+    // ✅ agrega al historial (últimos 100)
+    const nextHistory = [...(state.history || []), digit].slice(-100);
+
     return {
       ...state,
       index: nextIndex,
@@ -92,6 +97,8 @@ export function submitDigit(digits, state, digit) {
       bestStreak: Math.max(state.bestStreak, currentStreak),
       missesInRow: 0,
       revealText: "",
+      history: nextHistory,
+      historyOffset: 0,
     };
   }
 
@@ -103,6 +110,7 @@ export function submitDigit(digits, state, digit) {
     currentStreak: 0,
   };
 }
+
 
 
 export function revealExpected(digits, state) {
