@@ -426,7 +426,6 @@ displayStrip: {
   WebkitOverflowScrolling: "touch",
   minWidth: 0,
   justifyContent: "flex-end",
-  touchAction: "pan-x",
   cursor: "grab",
   userSelect: "none",
   scrollbarWidth: "none",
