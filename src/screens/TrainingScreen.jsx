@@ -221,14 +221,8 @@ function pressDigit(d) {
       ref={stripRef}
       style={styles.displayStrip}
       className="hide-scrollbar"
-      onPointerDown={(e) => {
-        userScrollingRef.current = true;
-        onStripPointerDown(e);
-      }}
-      onPointerMove={onStripPointerMove}
-      onPointerUp={onStripPointerUp}
-      onPointerCancel={onStripPointerUp}
     >
+
       {stripDigits.map((x, i) => (
         <div key={i} style={styles.stripCell}>{x}</div>
       ))}
