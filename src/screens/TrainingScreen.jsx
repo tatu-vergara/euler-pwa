@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   autoFill,
-  displayWindow,
   loadEulerDigits,
   makeInitialState,
   revealExpected,
@@ -13,53 +12,60 @@ export default function TrainingScreen({ config, onBack }) {
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
   const [state, setState] = useState(() => makeInitialState(config));
-  const [flash, setFlash] = useState("none"); // "none" | "good" | "bad"
+  const [flash, setFlash] = useState("none");
   const flashRef = useRef(null);
   const [bestAllTime, setBestAllTime] = useState(0);
-
+  
+  // Nuevos estados para feedback del teclado
+  const [lastPressedDigit, setLastPressedDigit] = useState(null);
+  const [lastPressWasCorrect, setLastPressWasCorrect] = useState(null);
+  const keyFeedbackTimeoutRef = useRef(null);
 
   // timer
   const [seconds, setSeconds] = useState(0);
   const timerRef = useRef(null);
 
-// 1) Cuando entras a Training, carga dígitos y resetea state
-useEffect(() => {
-  let alive = true;
-  setLoading(true);
-  setErr("");
+  // Referencia al contenedor scrolleable
+  const stripRef = useRef(null);
+  const userScrollingRef = useRef(false);
+  const scrollTimeoutRef = useRef(null);
 
-  loadEulerDigits()
-    .then((d) => {
-      if (!alive) return;
-      setDigits(d);
-      setState(makeInitialState(config));
+  // 1) Cuando entras a Training, carga dígitos y resetea state
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    setErr("");
 
-      const saved = Number(localStorage.getItem("euler_best_streak") || 0);
-      setBestAllTime(saved);
+    loadEulerDigits()
+      .then((d) => {
+        if (!alive) return;
+        setDigits(d);
+        setState(makeInitialState(config));
 
-      setSeconds(0);
-      setLoading(false);
-    })
-    .catch((e) => {
-      if (!alive) return;
-      setErr(String(e?.message || e));
-      setLoading(false);
-    });
+        const saved = Number(localStorage.getItem("euler_best_streak") || 0);
+        setBestAllTime(saved);
 
-  return () => {
-    alive = false;
-  };
-}, [config.startDigit]);
+        setSeconds(0);
+        setLoading(false);
+      })
+      .catch((e) => {
+        if (!alive) return;
+        setErr(String(e?.message || e));
+        setLoading(false);
+      });
 
+    return () => {
+      alive = false;
+    };
+  }, [config.startDigit]);
 
-// 2) Persistir best streak all-time
-useEffect(() => {
-  if (state.bestStreak > bestAllTime) {
-    setBestAllTime(state.bestStreak);
-    localStorage.setItem("euler_best_streak", String(state.bestStreak));
-  }
-}, [state.bestStreak, bestAllTime]);
-
+  // 2) Persistir best streak all-time
+  useEffect(() => {
+    if (state.bestStreak > bestAllTime) {
+      setBestAllTime(state.bestStreak);
+      localStorage.setItem("euler_best_streak", String(state.bestStreak));
+    }
+  }, [state.bestStreak, bestAllTime]);
 
   // Timer start/stop según config.showTimer
   useEffect(() => {
@@ -81,43 +87,76 @@ useEffect(() => {
     };
   }, [config.showTimer]);
 
-  const currentIndexHuman = state.index + 1; // 1-based "decimal number"
-  // Referencia al contenedor scrolleable
-  const stripRef = useRef(null);
-  const userScrollingRef = useRef(false);
+  const currentIndexHuman = state.index + 1;
 
   // --- Drag scroll (desktop) ---
-// --- Drag scroll (desktop) con Pointer Events ---
-const dragRef = useRef({ active: false, startX: 0, startScrollLeft: 0 });
+  const dragRef = useRef({ active: false, startX: 0, startScrollLeft: 0 });
 
-const onStripPointerDown = (e) => {
-  const el = stripRef.current;
-  if (!el) return;
+  const onStripPointerDown = (e) => {
+    const el = stripRef.current;
+    if (!el) return;
 
-  dragRef.current.active = true;
-  dragRef.current.startX = e.clientX;
-  dragRef.current.startScrollLeft = el.scrollLeft;
+    dragRef.current.active = true;
+    dragRef.current.startX = e.clientX;
+    dragRef.current.startScrollLeft = el.scrollLeft;
 
-  // captura el puntero para seguir recibiendo move aunque salgas del div
-  el.setPointerCapture?.(e.pointerId);
-};
+    // Marcar que el usuario está controlando el scroll
+    userScrollingRef.current = true;
 
-const onStripPointerMove = (e) => {
-  const el = stripRef.current;
-  if (!el || !dragRef.current.active) return;
+    // captura el puntero para seguir recibiendo move aunque salgas del div
+    el.setPointerCapture?.(e.pointerId);
+  };
 
-  const dx = e.clientX - dragRef.current.startX;
-  el.scrollLeft = dragRef.current.startScrollLeft - dx;
-};
+  const onStripPointerMove = (e) => {
+    const el = stripRef.current;
+    if (!el || !dragRef.current.active) return;
 
-const onStripPointerUp = (e) => {
-  dragRef.current.active = false;
-  const el = stripRef.current;
-  el?.releasePointerCapture?.(e.pointerId);
-};
+    const dx = e.clientX - dragRef.current.startX;
+    el.scrollLeft = dragRef.current.startScrollLeft - dx;
+  };
 
+  const onStripPointerUp = (e) => {
+    dragRef.current.active = false;
+    const el = stripRef.current;
+    el?.releasePointerCapture?.(e.pointerId);
 
-  // Calcula los dígitos anteriores (máx 100)
+    // Después de soltar, esperar un momento antes de permitir auto-scroll
+    if (scrollTimeoutRef.current) {
+      clearTimeout(scrollTimeoutRef.current);
+    }
+    scrollTimeoutRef.current = setTimeout(() => {
+      userScrollingRef.current = false;
+    }, 1500);
+  };
+
+  // Manejar scroll táctil y con rueda de mouse
+  const handleStripScroll = () => {
+    const el = stripRef.current;
+    if (!el) return;
+
+    // Si el usuario está cerca del extremo izquierdo (0), significa que está viendo los más antiguos
+    // Si está lejos del final derecho, está explorando hacia atrás
+    const isNearRightEnd = el.scrollLeft + el.clientWidth >= el.scrollWidth - 10;
+
+    if (!isNearRightEnd) {
+      // El usuario está explorando hacia atrás (hacia la izquierda)
+      userScrollingRef.current = true;
+
+      // Resetear cualquier timeout existente
+      if (scrollTimeoutRef.current) {
+        clearTimeout(scrollTimeoutRef.current);
+      }
+      // Esperar 1.5 segundos de inactividad antes de permitir auto-scroll
+      scrollTimeoutRef.current = setTimeout(() => {
+        userScrollingRef.current = false;
+      }, 1500);
+    } else {
+      // Está en el final derecho, puede volver a modo auto-scroll
+      userScrollingRef.current = false;
+    }
+  };
+
+  // Calcula los dígitos anteriores (máx 100) - orden correcto: más antiguo a la izquierda, más reciente a la derecha
   const stripDigits = useMemo(() => {
     if (!digits) return [];
 
@@ -131,55 +170,78 @@ const onStripPointerUp = (e) => {
     return digits.slice(start, end).split("");
   }, [digits, state.index, state.startIndex, config.hardMode]);
 
-
-  // Auto-scroll al final cuando avanzas
+  // Auto-scroll al final (derecha) cuando avanzas, SOLO si el usuario no está explorando
   useEffect(() => {
     const el = stripRef.current;
     if (!el) return;
 
-    // si el usuario está explorando hacia atrás, no forzar scroll
+    // Si el usuario está explorando hacia atrás, no forzar scroll
     if (userScrollingRef.current) return;
 
-    el.scrollLeft = el.scrollWidth;
+    // Scroll al extremo derecho (el más reciente)
+    requestAnimationFrame(() => {
+      el.scrollLeft = el.scrollWidth;
+    });
   }, [stripDigits.length]);
 
+  // Resetear userScrolling cuando se presiona un dígito (avanza el juego)
   useEffect(() => {
-  // cuando el juego avanza (nuevo dígito), volvemos a modo auto
-  userScrollingRef.current = false;
-}, [state.index]);
+    userScrollingRef.current = false;
+  }, [state.index]);
 
-//   const totalAttempts = state.correctInRun + state.totalMisses;
-//   const accuracy = totalAttempts > 0 ? Math.round((state.correctInRun / totalAttempts) * 100) : 100;
+const pressDigit = (d) => {
+    if (!digits) return;
+
+    setState((s) => {
+      const beforeIndex = s.index;
+      const next = submitDigit(digits, s, d);
+
+      const didAdvance = next.index !== beforeIndex;
+      const isCorrect = didAdvance;
+      
+      // Guardar qué dígito se presionó y si fue correcto
+      setLastPressedDigit(d);
+      setLastPressWasCorrect(isCorrect);
+      
+      // Vibrar si está disponible (solo en móviles)
+      if (typeof navigator !== 'undefined' && navigator.vibrate) {
+        if (isCorrect) {
+          navigator.vibrate(50); // vibración corta para acierto
+        } else {
+          navigator.vibrate([30, 50, 30]); // patrón de error: vibrar, pausa, vibrar
+        }
+      }
+      
+      // Limpiar timeout anterior si existe
+      if (keyFeedbackTimeoutRef.current) {
+        clearTimeout(keyFeedbackTimeoutRef.current);
+      }
+      
+      // Resetear después de 300ms
+      keyFeedbackTimeoutRef.current = setTimeout(() => {
+        setLastPressedDigit(null);
+        setLastPressWasCorrect(null);
+      }, 300);
+
+      setFlash(isCorrect ? "good" : "bad");
+
+      if (flashRef.current) clearTimeout(flashRef.current);
+      flashRef.current = setTimeout(() => setFlash("none"), 140);
+
+      return next;
+    });
+  };
 
 
-  const blankChar = "□";
-
-function pressDigit(d) {
-  if (!digits) return;
-
-  setState((s) => {
-    const beforeIndex = s.index;
-    const next = submitDigit(digits, s, d);
-
-    const didAdvance = next.index !== beforeIndex;
-    setFlash(didAdvance ? "good" : "bad");
-
-    if (flashRef.current) clearTimeout(flashRef.current);
-    flashRef.current = setTimeout(() => setFlash("none"), 140);
-
-    return next;
-  });
-}
-
-  function handleReveal() {
+  const handleReveal = () => {
     if (config.hardMode) return;
     setState((s) => revealExpected(digits, s));
-  }
+  };
 
-  function handleAuto() {
+  const handleAuto = () => {
     if (config.hardMode) return;
     setState((s) => autoFill(digits, s));
-  }
+  };
 
   if (loading) {
     return (
@@ -207,7 +269,8 @@ function pressDigit(d) {
     );
   }
 
-  
+  const blankChar = "□";
+
   return (
     <div style={styles.container}>
       <div style={styles.topBar}>
@@ -215,32 +278,36 @@ function pressDigit(d) {
         <div style={{ opacity: 0.85 }}>Decimal {currentIndexHuman}</div>
       </div>
 
-  {/* Display (scrollable strip up to 100 previous) */}
-  <div style={styles.displayStripWrap}>
-    <div
-      ref={stripRef}
-      style={styles.displayStrip}
-      className="hide-scrollbar"
-    >
-
-      {stripDigits.map((x, i) => (
-        <div key={i} style={styles.stripCell}>{x}</div>
-      ))}
-    </div>
-
-    <div
-      style={{
-        ...styles.blankBox,
-        ...(flash === "good" ? styles.blankGood : {}),
-        ...(flash === "bad" ? styles.blankBad : {}),
-      }}
-    >
-      {blankChar}
-    </div>
-  </div>
-
-
-
+      {/* Display: dígitos a la izquierda, blankBox a la derecha */}
+      <div style={styles.displayStripWrap}>
+              <div 
+        ref={stripRef}
+        style={styles.displayStrip}
+        className="hide-scrollbar"
+        onPointerDown={onStripPointerDown}
+        onPointerMove={onStripPointerMove}
+        onPointerUp={onStripPointerUp}
+        onPointerLeave={onStripPointerUp}
+        onScroll={handleStripScroll}
+        onWheel={handleStripScroll}
+      >
+        {/* PRIMERO el blankBox */}
+        <div
+          style={{
+            ...styles.blankBox,
+            ...(flash === "good" ? styles.blankGood : {}),
+            ...(flash === "bad" ? styles.blankBad : {}),
+          }}
+        >
+          {blankChar}
+        </div>
+        
+        {/* LUEGO los dígitos en ORDEN INVERSO */}
+        {[...stripDigits].reverse().map((x, i) => (
+          <div key={i} style={styles.stripCell}>{x}</div>
+        ))}
+      </div>
+      </div>
 
       {/* Timer */}
       <div style={styles.timer}>
@@ -275,7 +342,19 @@ function pressDigit(d) {
       <div style={styles.keypad}>
         {["1","2","3","4","5","6","7","8","9","","0",""].map((n, i) =>
           n ? (
-            <button key={i} style={styles.key} onClick={() => pressDigit(n)}>
+            <button 
+              key={i} 
+              style={{
+                ...styles.key, // PRIMERO el estilo base
+                // LUEGO los estilos condicionales (sobrescriben solo lo necesario)
+                ...(lastPressedDigit === n ? (
+                  lastPressWasCorrect 
+                    ? styles.keyGood // Verde para acierto
+                    : styles.keyBad  // Rojo para error
+                ) : {})
+              }} 
+              onClick={() => pressDigit(n)}
+            >
               {n}
             </button>
           ) : (
@@ -294,20 +373,19 @@ function formatTime(sec) {
 }
 
 const styles = {
-container: {
-  minHeight: "100dvh",  // mejor que 100vh en móvil
-  background: "#000",
-  color: "#fff",
-  display: "flex",
-  flexDirection: "column",
-  padding: "16px",
-  gap: "10px",
-
-  width: "100%",
-  maxWidth: 520,
-  margin: "0 auto",
-  boxSizing: "border-box",
-},
+  container: {
+    minHeight: "100dvh",
+    background: "#000",
+    color: "#fff",
+    display: "flex",
+    flexDirection: "column",
+    padding: "16px",
+    gap: "10px",
+    width: "100%",
+    maxWidth: 520,
+    margin: "0 auto",
+    boxSizing: "border-box",
+  },
   topBar: {
     display: "flex",
     justifyContent: "space-between",
@@ -321,13 +399,31 @@ container: {
     borderRadius: 10,
     padding: "10px 14px",
   },
-  displayRow: {
-    display: "flex",
-    justifyContent: "center",
-    gap: 12,
-    padding: 10,
+displayStripWrap: {
+  display: "flex",
+  alignItems: "center",
+  padding: 10,
+  minWidth: 0,
+  // QUITA gap: 12 si está
+},
+displayStrip: {
+  display: "flex",
+  gap: 10,
+  overflowX: "auto",
+  WebkitOverflowScrolling: "touch",
+  cursor: "grab",
+  userSelect: "none",
+  scrollbarWidth: "none",
+  msOverflowStyle: "none",
+  "&::-webkit-scrollbar": {
+    display: "none",
   },
-  cell: {
+  // QUITA justifyContent: "flex-end"
+  // AGREGA esto:
+  flexDirection: "row-reverse", // ← ESTA ES LA CLAVE
+  width: "100%",
+},
+  stripCell: {
     width: 62,
     height: 62,
     borderRadius: 12,
@@ -338,7 +434,7 @@ container: {
     fontWeight: 700,
     border: "1px solid rgba(255,255,255,0.18)",
     background: "rgba(255,255,255,0.06)",
-    flexShrink: 0, // ✅ CLAVE: obliga overflow y permite scroll
+    flexShrink: 0,
   },
   blankBox: {
     width: 62,
@@ -351,16 +447,16 @@ container: {
     fontWeight: 700,
     border: "1px solid rgba(255,255,255,0.22)",
     background: "rgba(255,255,255,0.10)",
+    flexShrink: 0, // Importante: mantiene el tamaño
   },
   blankGood: {
-  border: "1px solid rgba(120,255,180,0.55)",
-  background: "rgba(120,255,180,0.12)",
-},
+    border: "1px solid rgba(120,255,180,0.55)",
+    background: "rgba(120,255,180,0.12)",
+  },
   blankBad: {
-  border: "1px solid rgba(255,140,140,0.60)",
-  background: "rgba(255,140,140,0.12)",
-},
-
+    border: "1px solid rgba(255,140,140,0.60)",
+    background: "rgba(255,140,140,0.12)",
+  },
   timer: {
     minHeight: 18,
     textAlign: "center",
@@ -401,53 +497,29 @@ container: {
     gridTemplateColumns: "repeat(3, 1fr)",
     gap: 12,
   },
-  key: {
-    padding: 18,
-    fontSize: 24,
-    fontWeight: 800,
-    borderRadius: 16,
-    background: "rgba(255,255,255,0.06)",
-    color: "#fff",
-    border: "1px solid rgba(255,255,255,0.18)",
-  },
-  displayStripWrap: {
-  display: "flex",
-  alignItems: "center",
-  gap: 12,
-  padding: 10,
-  minWidth: 0,
-},
-
-displayStrip: {
-  flex: 1,
-  display: "flex",
-  gap: 10,
-  overflowX: "auto",
-  WebkitOverflowScrolling: "touch",
-  minWidth: 0,
-  justifyContent: "flex-end",
-  cursor: "grab",
-  userSelect: "none",
-  scrollbarWidth: "none",
-  msOverflowStyle: "none",
-},
-
-
-stripCell: {
-  width: 62,
-  height: 62,
-  borderRadius: 12,
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  fontSize: 34,
-  fontWeight: 700,
-  border: "1px solid rgba(255,255,255,0.18)",
+key: {
+  padding: 18,
+  fontSize: 24,
+  fontWeight: 800,
+  borderRadius: 16,
   background: "rgba(255,255,255,0.06)",
-  flexShrink: 0,       // 🔥 sin esto no hay overflow => no hay scroll
+  color: "#fff",
+  // Cambia esto:
+  borderWidth: "1px",
+  borderStyle: "solid",
+  borderColor: "rgba(255,255,255,0.18)", // Separado en 3 propiedades
+  transition: "background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease",
 },
 
+keyGood: {
+  background: "rgba(120, 255, 180, 0.25)",
+  borderColor: "rgba(120, 255, 180, 0.8)", // Solo cambia el color
+  boxShadow: "0 0 12px rgba(120, 255, 180, 0.3)",
+},
 
+keyBad: {
+  background: "rgba(255, 140, 140, 0.25)",
+  borderColor: "rgba(255, 140, 140, 0.8)", // Solo cambia el color
+  boxShadow: "0 0 12px rgba(255, 140, 140, 0.3)",
+},
 };
-
-
