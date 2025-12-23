@@ -51,6 +51,7 @@ useEffect(() => {
   };
 }, [config.startDigit]);
 
+
 // 2) Persistir best streak all-time
 useEffect(() => {
   if (state.bestStreak > bestAllTime) {
@@ -80,8 +81,11 @@ useEffect(() => {
     };
   }, [config.showTimer]);
 
-  const currentIndexHuman = state.index + 1; // 1-based “digit number”
-  const prev4 = useMemo(() => (digits ? displayWindow(digits, state, 4) : ["", "", "", ""]), [digits, state]);
+  const currentIndexHuman = state.index + 1; // 1-based "decimal number"
+  const prev4 = useMemo(
+    () => (digits ? displayWindow(digits, state, 4, config.hardMode) : ["", "", "", ""]),
+    [digits, state, config.hardMode]
+  );
 //   const totalAttempts = state.correctInRun + state.totalMisses;
 //   const accuracy = totalAttempts > 0 ? Math.round((state.correctInRun / totalAttempts) * 100) : 100;
 
@@ -145,7 +149,7 @@ function pressDigit(d) {
     <div style={styles.container}>
       <div style={styles.topBar}>
         <button style={styles.back} onClick={onBack}>Back</button>
-        <div style={{ opacity: 0.85 }}>Digit {currentIndexHuman}</div>
+        <div style={{ opacity: 0.85 }}>Decimal {currentIndexHuman}</div>
       </div>
 
       {/* Display */}
@@ -182,22 +186,16 @@ function pressDigit(d) {
       <div style={styles.revealText}>{state.revealText}</div>
 
       {/* Controls */}
-      <div style={styles.controls}>
-        <button
-          style={{ ...styles.softBtn, opacity: config.hardMode ? 0.35 : 1 }}
-          onClick={handleReveal}
-          disabled={config.hardMode}
-        >
-          REVEAL
-        </button>
-        <button
-          style={{ ...styles.softBtn, opacity: config.hardMode ? 0.35 : 1 }}
-          onClick={handleAuto}
-          disabled={config.hardMode}
-        >
-          AUTO
-        </button>
-      </div>
+      {!config.hardMode && (
+        <div style={styles.controls}>
+          <button style={styles.softBtn} onClick={handleReveal}>
+            REVEAL
+          </button>
+          <button style={styles.softBtn} onClick={handleAuto}>
+            AUTO
+          </button>
+        </div>
+      )}
 
       {/* Keypad */}
       <div style={styles.keypad}>
@@ -222,15 +220,20 @@ function formatTime(sec) {
 }
 
 const styles = {
-  container: {
-    minHeight: "100vh",
-    background: "#000",
-    color: "#fff",
-    display: "flex",
-    flexDirection: "column",
-    padding: "16px",
-    gap: "10px",
-  },
+container: {
+  minHeight: "100dvh",  // mejor que 100vh en móvil
+  background: "#000",
+  color: "#fff",
+  display: "flex",
+  flexDirection: "column",
+  padding: "16px",
+  gap: "10px",
+
+  width: "100%",
+  maxWidth: 520,
+  margin: "0 auto",
+  boxSizing: "border-box",
+},
   topBar: {
     display: "flex",
     justifyContent: "space-between",
