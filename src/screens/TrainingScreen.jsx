@@ -190,47 +190,52 @@ export default function TrainingScreen({ config, onBack }) {
   }, [state.index]);
 
 const pressDigit = (d) => {
-    if (!digits) return;
+  if (!digits) return;
 
-    setState((s) => {
-      const beforeIndex = s.index;
-      const next = submitDigit(digits, s, d);
+  setState((s) => {
+    const beforeIndex = s.index;
+    const next = submitDigit(digits, s, d);
 
-      const didAdvance = next.index !== beforeIndex;
-      const isCorrect = didAdvance;
-      
-      // Guardar qué dígito se presionó y si fue correcto
-      setLastPressedDigit(d);
-      setLastPressWasCorrect(isCorrect);
-      
-      // Vibrar si está disponible (solo en móviles)
-      if (typeof navigator !== 'undefined' && navigator.vibrate) {
+    const didAdvance = next.index !== beforeIndex;
+    const isCorrect = didAdvance;
+    
+    // Guardar qué dígito se presionó y si fue correcto
+    setLastPressedDigit(d);
+    setLastPressWasCorrect(isCorrect);
+    
+    // Vibrar - versión mejorada
+    if (typeof window !== 'undefined' && 'vibrate' in navigator) {
+      // Para móviles: intenta vibrar
+      try {
         if (isCorrect) {
-          navigator.vibrate(50); // vibración corta para acierto
+          navigator.vibrate(70); // un poco más largo
         } else {
-          navigator.vibrate([30, 50, 30]); // patrón de error: vibrar, pausa, vibrar
+          navigator.vibrate([40, 30, 40]); // patrón más marcado
         }
+      } catch (e) {
+        console.log("Vibration not supported or blocked");
       }
-      
-      // Limpiar timeout anterior si existe
-      if (keyFeedbackTimeoutRef.current) {
-        clearTimeout(keyFeedbackTimeoutRef.current);
-      }
-      
-      // Resetear después de 300ms
-      keyFeedbackTimeoutRef.current = setTimeout(() => {
-        setLastPressedDigit(null);
-        setLastPressWasCorrect(null);
-      }, 300);
+    }
+    
+    // Limpiar timeout anterior si existe
+    if (keyFeedbackTimeoutRef.current) {
+      clearTimeout(keyFeedbackTimeoutRef.current);
+    }
+    
+    // Resetear después de 400ms (un poco más para mejor visibilidad)
+    keyFeedbackTimeoutRef.current = setTimeout(() => {
+      setLastPressedDigit(null);
+      setLastPressWasCorrect(null);
+    }, 400);
 
-      setFlash(isCorrect ? "good" : "bad");
+    setFlash(isCorrect ? "good" : "bad");
 
-      if (flashRef.current) clearTimeout(flashRef.current);
-      flashRef.current = setTimeout(() => setFlash("none"), 140);
+    if (flashRef.current) clearTimeout(flashRef.current);
+    flashRef.current = setTimeout(() => setFlash("none"), 140);
 
-      return next;
-    });
-  };
+    return next;
+  });
+};
 
 
   const handleReveal = () => {
@@ -497,29 +502,37 @@ displayStrip: {
     gridTemplateColumns: "repeat(3, 1fr)",
     gap: 12,
   },
-key: {
-  padding: 18,
-  fontSize: 24,
-  fontWeight: 800,
-  borderRadius: 16,
-  background: "rgba(255,255,255,0.06)",
-  color: "#fff",
-  // Cambia esto:
-  borderWidth: "1px",
-  borderStyle: "solid",
-  borderColor: "rgba(255,255,255,0.18)", // Separado en 3 propiedades
-  transition: "background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease",
-},
+  key: {
+    padding: 18,
+    fontSize: 24,
+    fontWeight: 800,
+    borderRadius: 16,
+    background: "rgba(255,255,255,0.06)",
+    color: "#fff",
+    borderWidth: "1px",
+    borderStyle: "solid",
+    borderColor: "rgba(255,255,255,0.18)",
+    transition: "background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease",
+    // Agrega estas líneas para eliminar el highlight en móvil:
+    WebkitTapHighlightColor: "transparent",
+    outline: "none",
+    userSelect: "none",
+    // Para Safari en iOS:
+    WebkitTouchCallout: "none",
+    WebkitUserSelect: "none",
+    // Para evitar el blue tap en algunos navegadores:
+    msTouchAction: "manipulation",
+    touchAction: "manipulation",
+  },
+  keyGood: {
+    background: "rgba(120, 255, 180, 0.4)", // Aumentado de 0.25 a 0.4
+    borderColor: "rgba(120, 255, 180, 1)",   // Aumentado de 0.8 a 1 (más opaco)
+    boxShadow: "0 0 15px rgba(120, 255, 180, 0.5)", // Más brillo
+  },
 
-keyGood: {
-  background: "rgba(120, 255, 180, 0.25)",
-  borderColor: "rgba(120, 255, 180, 0.8)", // Solo cambia el color
-  boxShadow: "0 0 12px rgba(120, 255, 180, 0.3)",
-},
-
-keyBad: {
-  background: "rgba(255, 140, 140, 0.25)",
-  borderColor: "rgba(255, 140, 140, 0.8)", // Solo cambia el color
-  boxShadow: "0 0 12px rgba(255, 140, 140, 0.3)",
-},
+  keyBad: {
+    background: "rgba(255, 100, 100, 0.4)",  // Cambiado a rojo más vivo
+    borderColor: "rgba(255, 100, 100, 1)",    // Más opaco
+    boxShadow: "0 0 15px rgba(255, 100, 100, 0.5)", // Más brillo
+  },
 };
