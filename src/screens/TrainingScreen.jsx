@@ -15,6 +15,16 @@ export default function TrainingScreen({ config, onBack }) {
   const [flash, setFlash] = useState("none");
   const flashRef = useRef(null);
   const [bestAllTime, setBestAllTime] = useState(0);
+  // Estado para controlar qué stats mostrar
+  const [showStats, setShowStats] = useState({
+    streak: true,
+    best: true,
+    allTime: true,
+  });
+  // Estado para controlar visibilidad del menú
+  const [showOptions, setShowOptions] = useState(false);
+  const [lastPressTime, setLastPressTime] = useState(0);
+  const DEBOUNCE_TIME = 100; // ms - más rápido que 150ms
   
   // Nuevos estados para feedback del teclado
   const [lastPressedDigit, setLastPressedDigit] = useState(null);
@@ -192,6 +202,15 @@ export default function TrainingScreen({ config, onBack }) {
 const pressDigit = (d) => {
   if (!digits) return;
 
+  const now = Date.now();
+  
+  // Evitar múltiples presses rápidos (debounce de 100ms)
+  if (now - lastPressTime < DEBOUNCE_TIME) {
+    return; // Ignora este press, es muy rápido después del anterior
+  }
+  
+  setLastPressTime(now);
+  
   setState((s) => {
     const beforeIndex = s.index;
     const next = submitDigit(digits, s, d);
@@ -199,34 +218,40 @@ const pressDigit = (d) => {
     const didAdvance = next.index !== beforeIndex;
     const isCorrect = didAdvance;
     
-    // Guardar qué dígito se presionó y si fue correcto
+    // Feedback visual
     setLastPressedDigit(d);
     setLastPressWasCorrect(isCorrect);
-    
-    // Vibrar - versión mejorada
-    if (typeof window !== 'undefined' && 'vibrate' in navigator) {
-      // Para móviles: intenta vibrar
-      try {
-        if (isCorrect) {
-          navigator.vibrate(70); // un poco más largo
-        } else {
-          navigator.vibrate([40, 30, 40]); // patrón más marcado
-        }
-      } catch (e) {
-        console.log("Vibration not supported or blocked");
-      }
-    }
     
     // Limpiar timeout anterior si existe
     if (keyFeedbackTimeoutRef.current) {
       clearTimeout(keyFeedbackTimeoutRef.current);
     }
     
-    // Resetear después de 400ms (un poco más para mejor visibilidad)
-    keyFeedbackTimeoutRef.current = setTimeout(() => {
-      setLastPressedDigit(null);
-      setLastPressWasCorrect(null);
-    }, 400);
+    // Tiempos ajustados
+    if (isCorrect) {
+      // Acierto: MUY breve (80ms)
+      keyFeedbackTimeoutRef.current = setTimeout(() => {
+        setLastPressedDigit(null);
+        setLastPressWasCorrect(null);
+      }, 80);
+    } else {
+      // Error: breve (150ms)
+      keyFeedbackTimeoutRef.current = setTimeout(() => {
+        setLastPressedDigit(null);
+        setLastPressWasCorrect(null);
+      }, 150);
+    }
+    
+    // Vibrar solo en errores
+    if (typeof window !== 'undefined' && 'vibrate' in navigator) {
+      try {
+        if (!isCorrect) {
+          navigator.vibrate(40);
+        }
+      } catch (e) {
+        console.log("Vibration not supported or blocked");
+      }
+    }
 
     setFlash(isCorrect ? "good" : "bad");
 
@@ -243,10 +268,58 @@ const pressDigit = (d) => {
     setState((s) => revealExpected(digits, s));
   };
 
-  const handleAuto = () => {
+  function handleAuto() {
     if (config.hardMode) return;
-    setState((s) => autoFill(digits, s));
-  };
+    
+    setState((s) => {
+      // Obtener el estado después de autoFill
+      const next = autoFill(digits, s);
+      
+      // Calcular cuántos dígitos se "saltaron" con autoFill
+      const digitsSkipped = next.index - s.index;
+      
+      // Crear nuevo estado CORREGIDO:
+      const correctedState = {
+        ...next,
+        // IMPORTANTE: NO incrementar correctInRun
+        correctInRun: s.correctInRun, // Mantiene el valor anterior
+        // Añadir miss por usar Auto
+        totalMisses: (s.totalMisses || 0) + 1,
+        // Resetear streak
+        currentStreak: 0,
+        // Si bestStreak se incrementó incorrectamente, corregirlo
+        bestStreak: Math.max(s.bestStreak, s.currentStreak),
+      };
+      
+      // Feedback visual de error
+      setLastPressedDigit("auto");
+      setLastPressWasCorrect(false);
+      
+      if (keyFeedbackTimeoutRef.current) {
+        clearTimeout(keyFeedbackTimeoutRef.current);
+      }
+      
+      keyFeedbackTimeoutRef.current = setTimeout(() => {
+        setLastPressedDigit(null);
+        setLastPressWasCorrect(null);
+      }, 150);
+      
+      // Vibración
+      if (typeof window !== 'undefined' && 'vibrate' in navigator) {
+        try {
+          navigator.vibrate(40);
+        } catch (e) {
+          console.log("Vibration not supported");
+        }
+      }
+      
+      setFlash("bad");
+      if (flashRef.current) clearTimeout(flashRef.current);
+      flashRef.current = setTimeout(() => setFlash("none"), 140);
+      
+      return correctedState;
+    });
+  }
 
   if (loading) {
     return (
@@ -276,12 +349,81 @@ const pressDigit = (d) => {
 
   const blankChar = "□";
 
+  function OptionsMenu() {
+    return (
+      <div style={styles.optionsMenu}>
+        <div style={styles.optionsTitle}>Display Options</div>
+        
+        <label style={styles.optionItem}>
+          <input
+            type="checkbox"
+            checked={showStats.streak}
+            onChange={(e) => setShowStats(s => ({...s, streak: e.target.checked}))}
+            style={styles.checkbox}
+          />
+          <span>Show Current Streak</span>
+        </label>
+        
+        <label style={styles.optionItem}>
+          <input
+            type="checkbox"
+            checked={showStats.best}
+            onChange={(e) => setShowStats(s => ({...s, best: e.target.checked}))}
+            style={styles.checkbox}
+          />
+          <span>Show Best Streak</span>
+        </label>
+        
+        <label style={styles.optionItem}>
+          <input
+            type="checkbox"
+            checked={showStats.allTime}
+            onChange={(e) => setShowStats(s => ({...s, allTime: e.target.checked}))}
+            style={styles.checkbox}
+          />
+          <span>Show All-Time Best</span>
+        </label>
+        
+        <div style={styles.menuDivider} />
+        
+        <button 
+          style={styles.menuButton}
+          onClick={() => {
+            if (window.confirm("Reset all stats? This cannot be undone.")) {
+              localStorage.removeItem("euler_best_streak");
+              setBestAllTime(0);
+              setState(makeInitialState(config));
+              setSeconds(0);
+              setShowOptions(false);
+            }
+          }}
+        >
+          🔄 Reset All Stats
+        </button>
+        
+        <button 
+          style={{...styles.menuButton, marginTop: 8}}
+          onClick={() => setShowOptions(false)}
+        >
+          Close
+        </button>
+      </div>
+    );
+}
+
   return (
     <div style={styles.container}>
       <div style={styles.topBar}>
         <button style={styles.back} onClick={onBack}>Back</button>
         <div style={{ opacity: 0.85 }}>Decimal {currentIndexHuman}</div>
-      </div>
+        <button 
+          style={styles.optionsButton}
+          onClick={() => setShowOptions(!showOptions)}
+        >
+          ⚙️
+        </button>
+    </div>
+    {showOptions && <OptionsMenu />}
 
       {/* Display: dígitos a la izquierda, blankBox a la derecha */}
       <div style={styles.displayStripWrap}>
@@ -325,9 +467,13 @@ const pressDigit = (d) => {
         <div style={{ opacity: 0.8 }}>Misses: {state.totalMisses}</div>
       </div>
 
-      <div style={styles.streak}>
-        Streak: {state.currentStreak}  Best: {state.bestStreak}  All-time: {bestAllTime}
-      </div>
+  {(showStats.streak || showStats.best || showStats.allTime) && (
+    <div style={styles.streak}>
+      {showStats.streak && `Streak: ${state.currentStreak}  `}
+      {showStats.best && `Best: ${state.bestStreak}  `}
+      {showStats.allTime && `All-time: ${bestAllTime}`}
+    </div>
+  )}
 
       <div style={styles.revealText}>{state.revealText}</div>
 
@@ -385,11 +531,12 @@ const styles = {
     display: "flex",
     flexDirection: "column",
     padding: "16px",
-    gap: "10px",
+    gap: "6px",
     width: "100%",
     maxWidth: 520,
     margin: "0 auto",
     boxSizing: "border-box",
+    position: "relative", // AÑADE ESTA LÍNEA (importante para el menú flotante)
   },
   topBar: {
     display: "flex",
@@ -404,13 +551,12 @@ const styles = {
     borderRadius: 10,
     padding: "10px 14px",
   },
-displayStripWrap: {
-  display: "flex",
-  alignItems: "center",
-  padding: 10,
-  minWidth: 0,
-  // QUITA gap: 12 si está
-},
+  displayStripWrap: {
+    display: "flex",
+    alignItems: "center",
+    padding: "8px", // CAMBIADO de 10 a 8 (menos espacio arriba/abajo)
+    minWidth: 0,
+  },
 displayStrip: {
   display: "flex",
   gap: 10,
@@ -497,14 +643,15 @@ displayStrip: {
     fontWeight: 700,
   },
   keypad: {
-    marginTop: "auto",
+    marginTop: "10px", // CAMBIADO de "auto" a "10px" (empuja hacia arriba)
     display: "grid",
     gridTemplateColumns: "repeat(3, 1fr)",
-    gap: 12,
+    gap: "10px", // CAMBIADO de 12 a 10 (teclas más juntas)
   },
+
   key: {
-    padding: 18,
-    fontSize: 24,
+    padding: "16px", // CAMBIADO de 18 a 16 (teclas más pequeñas)
+    fontSize: 22, // CAMBIADO de 24 a 22 (números más pequeños)
     fontWeight: 800,
     borderRadius: 16,
     background: "rgba(255,255,255,0.06)",
@@ -513,26 +660,90 @@ displayStrip: {
     borderStyle: "solid",
     borderColor: "rgba(255,255,255,0.18)",
     transition: "background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease",
-    // Agrega estas líneas para eliminar el highlight en móvil:
     WebkitTapHighlightColor: "transparent",
     outline: "none",
     userSelect: "none",
-    // Para Safari en iOS:
     WebkitTouchCallout: "none",
     WebkitUserSelect: "none",
-    // Para evitar el blue tap en algunos navegadores:
     msTouchAction: "manipulation",
     touchAction: "manipulation",
   },
   keyGood: {
-    background: "rgba(120, 255, 180, 0.4)", // Aumentado de 0.25 a 0.4
-    borderColor: "rgba(120, 255, 180, 1)",   // Aumentado de 0.8 a 1 (más opaco)
-    boxShadow: "0 0 15px rgba(120, 255, 180, 0.5)", // Más brillo
-  },
+    background: "rgba(255, 255, 255, 0.15)", // MUY sutil para aciertos
+    borderColor: "rgba(255, 255, 255, 0.5)",
+    boxShadow: "0 0 8px rgba(255, 255, 255, 0.3)",
+},
 
   keyBad: {
-    background: "rgba(255, 100, 100, 0.4)",  // Cambiado a rojo más vivo
-    borderColor: "rgba(255, 100, 100, 1)",    // Más opaco
-    boxShadow: "0 0 15px rgba(255, 100, 100, 0.5)", // Más brillo
+    background: "rgba(255, 80, 80, 0.5)",  // MÁS FUERTE para errores
+    borderColor: "rgba(255, 80, 80, 1)",
+    boxShadow: "0 0 20px rgba(255, 80, 80, 0.7)", // Más brillante
   },
+
+  // Agrega estos estilos:
+optionsButton: {
+  background: "rgba(255,255,255,0.10)",
+  color: "#fff",
+  border: "1px solid rgba(255,255,255,0.18)",
+  borderRadius: 10,
+  padding: "10px 14px",
+  fontSize: 18,
+  cursor: "pointer",
+},
+
+optionsMenu: {
+  position: "absolute",
+  top: 60,
+  right: 16,
+  background: "rgba(0, 0, 0, 0.95)",
+  border: "1px solid rgba(255,255,255,0.25)",
+  borderRadius: 12,
+  padding: 16,
+  zIndex: 1000,
+  minWidth: 220,
+  backdropFilter: "blur(10px)",
+},
+
+optionsTitle: {
+  fontSize: 14,
+  fontWeight: 700,
+  marginBottom: 12,
+  opacity: 0.9,
+  borderBottom: "1px solid rgba(255,255,255,0.1)",
+  paddingBottom: 8,
+},
+
+optionItem: {
+  display: "flex",
+  alignItems: "center",
+  gap: 10,
+  marginBottom: 10,
+  fontSize: 14,
+  cursor: "pointer",
+},
+
+checkbox: {
+  width: 16,
+  height: 16,
+  cursor: "pointer",
+},
+
+menuDivider: {
+  height: 1,
+  background: "rgba(255,255,255,0.1)",
+  margin: "12px 0",
+},
+
+menuButton: {
+  width: "100%",
+  padding: "10px 14px",
+  background: "rgba(255,255,255,0.10)",
+  color: "#fff",
+  border: "1px solid rgba(255,140,140,0.3)",
+  borderRadius: 8,
+  cursor: "pointer",
+  fontSize: 14,
+  textAlign: "center",
+},
+
 };
