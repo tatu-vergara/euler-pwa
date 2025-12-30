@@ -15,6 +15,15 @@ export default function TrainingScreen({ config, onBack }) {
   const [flash, setFlash] = useState("none");
   const flashRef = useRef(null);
   const [bestAllTime, setBestAllTime] = useState(0);
+  const [revealPunishment, setRevealPunishment] = useState(0);
+  const punishmentCounterRef = useRef(0);
+  const currentCentury = useMemo(() => {
+  // Calcula en qué centena estamos (1-100, 101-200, etc.)
+    const centuryNumber = Math.floor(state.index / 100) + 1;
+    const startDigit = (centuryNumber - 1) * 100 + 1;
+    const endDigit = centuryNumber * 100;
+    return { centuryNumber, startDigit, endDigit };
+  }, [state.index]);
   // Estado para controlar qué stats mostrar
   const [showStats, setShowStats] = useState({
     streak: true,
@@ -24,7 +33,7 @@ export default function TrainingScreen({ config, onBack }) {
   // Estado para controlar visibilidad del menú
   const [showOptions, setShowOptions] = useState(false);
   const [lastPressTime, setLastPressTime] = useState(0);
-  const DEBOUNCE_TIME = 100; // ms - más rápido que 150ms
+  const DEBOUNCE_TIME = 50; // ms - más rápido que 150ms
   
   // Nuevos estados para feedback del teclado
   const [lastPressedDigit, setLastPressedDigit] = useState(null);
@@ -57,6 +66,9 @@ export default function TrainingScreen({ config, onBack }) {
 
         setSeconds(0);
         setLoading(false);
+        
+        // Resetear también el castigo
+        setRevealPunishment(0);
       })
       .catch((e) => {
         if (!alive) return;
@@ -199,16 +211,18 @@ export default function TrainingScreen({ config, onBack }) {
     userScrollingRef.current = false;
   }, [state.index]);
 
+  useEffect(() => {
+  if (revealPunishment === 0 && state.revealText.includes("Next 3 digits")) {
+    // Limpiar el texto de reveal después del castigo
+    setState(s => ({ ...s, revealText: "" }));
+  }
+}, [revealPunishment, state.revealText]);
+
 const pressDigit = (d) => {
   if (!digits) return;
 
   const now = Date.now();
-  
-  // Evitar múltiples presses rápidos (debounce de 100ms)
-  if (now - lastPressTime < DEBOUNCE_TIME) {
-    return; // Ignora este press, es muy rápido después del anterior
-  }
-  
+  if (now - lastPressTime < DEBOUNCE_TIME) return;
   setLastPressTime(now);
   
   setState((s) => {
@@ -218,35 +232,34 @@ const pressDigit = (d) => {
     const didAdvance = next.index !== beforeIndex;
     const isCorrect = didAdvance;
     
-    // Feedback visual
+    // Verificar castigo
+    const isUnderPunishment = revealPunishment > 0;
+    
+    // Feedback visual (siempre mostrar)
     setLastPressedDigit(d);
     setLastPressWasCorrect(isCorrect);
     
-    // Limpiar timeout anterior si existe
     if (keyFeedbackTimeoutRef.current) {
       clearTimeout(keyFeedbackTimeoutRef.current);
     }
     
-    // Tiempos ajustados
     if (isCorrect) {
-      // Acierto: MUY breve (80ms)
+      keyFeedbackTimeoutRef.current = setTimeout(() => {
+        setLastPressedDigit(null);
+        setLastPressWasCorrect(null);
+      }, 40);
+    } else {
       keyFeedbackTimeoutRef.current = setTimeout(() => {
         setLastPressedDigit(null);
         setLastPressWasCorrect(null);
       }, 80);
-    } else {
-      // Error: breve (150ms)
-      keyFeedbackTimeoutRef.current = setTimeout(() => {
-        setLastPressedDigit(null);
-        setLastPressWasCorrect(null);
-      }, 150);
     }
     
-    // Vibrar solo en errores
+    // Vibrar solo en errores REALES (no errores durante castigo)
     if (typeof window !== 'undefined' && 'vibrate' in navigator) {
       try {
-        if (!isCorrect) {
-          navigator.vibrate(40);
+        if (!isCorrect && !isUnderPunishment) {
+          navigator.vibrate(30);
         }
       } catch (e) {
         console.log("Vibration not supported or blocked");
@@ -257,69 +270,133 @@ const pressDigit = (d) => {
 
     if (flashRef.current) clearTimeout(flashRef.current);
     flashRef.current = setTimeout(() => setFlash("none"), 140);
-
+    
+    // Lógica de castigo SIMPLE
+    if (isUnderPunishment) {
+      // Reducir castigo
+      const newPunishment = revealPunishment - 1;
+      setRevealPunishment(newPunishment);
+      
+      if (isCorrect) {
+        // Durante castigo: NO incrementar correctInRun
+        return {
+          ...next,
+          correctInRun: s.correctInRun,
+        };
+      }
+      // Si es error durante castigo, dejar pasar normalmente (ya contó como miss)
+    }
+    
     return next;
   });
 };
 
 
-  const handleReveal = () => {
-    if (config.hardMode) return;
-    setState((s) => revealExpected(digits, s));
-  };
-
-  function handleAuto() {
-    if (config.hardMode) return;
+const handleReveal = () => {
+  if (config.hardMode) return;
+  
+  const now = Date.now();
+  if (now - lastPressTime < DEBOUNCE_TIME) return;
+  setLastPressTime(now);
+  
+  setState((s) => {
+    // Obtener los próximos 3 dígitos
+    const nextThreeDigits = digits.slice(s.index, s.index + 3);
     
-    setState((s) => {
-      // Obtener el estado después de autoFill
-      const next = autoFill(digits, s);
-      
-      // Calcular cuántos dígitos se "saltaron" con autoFill
-      const digitsSkipped = next.index - s.index;
-      
-      // Crear nuevo estado CORREGIDO:
-      const correctedState = {
-        ...next,
-        // IMPORTANTE: NO incrementar correctInRun
-        correctInRun: s.correctInRun, // Mantiene el valor anterior
-        // Añadir miss por usar Auto
-        totalMisses: (s.totalMisses || 0) + 1,
-        // Resetear streak
-        currentStreak: 0,
-        // Si bestStreak se incrementó incorrectamente, corregirlo
-        bestStreak: Math.max(s.bestStreak, s.currentStreak),
-      };
-      
-      // Feedback visual de error
-      setLastPressedDigit("auto");
-      setLastPressWasCorrect(false);
-      
-      if (keyFeedbackTimeoutRef.current) {
-        clearTimeout(keyFeedbackTimeoutRef.current);
+    // Crear texto que muestre los 3 dígitos
+    const revealText = `Next 3 digits: ${nextThreeDigits.split('').join(' ')}`;
+    
+    // Activar castigo SOLO si no hay castigo activo
+    if (revealPunishment === 0) {
+      setRevealPunishment(3);
+    }
+    
+    const correctedState = {
+      ...s, // Índice NO avanza
+      revealText: revealText,
+      // Solo sumar 3 misses si es la primera vez
+      totalMisses: revealPunishment === 0 ? (s.totalMisses || 0) + 3 : s.totalMisses,
+      currentStreak: 0,
+    };
+    
+    // Feedback visual
+    setLastPressedDigit("reveal");
+    setLastPressWasCorrect(false);
+    
+    if (keyFeedbackTimeoutRef.current) {
+      clearTimeout(keyFeedbackTimeoutRef.current);
+    }
+    
+    keyFeedbackTimeoutRef.current = setTimeout(() => {
+      setLastPressedDigit(null);
+      setLastPressWasCorrect(null);
+    }, 80);
+    
+    // Vibración
+    if (typeof window !== 'undefined' && 'vibrate' in navigator) {
+      try {
+        navigator.vibrate([30, 20, 30]);
+      } catch (e) {
+        console.log("Vibration not supported");
       }
-      
-      keyFeedbackTimeoutRef.current = setTimeout(() => {
-        setLastPressedDigit(null);
-        setLastPressWasCorrect(null);
-      }, 150);
-      
-      // Vibración
-      if (typeof window !== 'undefined' && 'vibrate' in navigator) {
-        try {
-          navigator.vibrate(40);
-        } catch (e) {
-          console.log("Vibration not supported");
-        }
+    }
+    
+    setFlash("bad");
+    if (flashRef.current) clearTimeout(flashRef.current);
+    flashRef.current = setTimeout(() => setFlash("none"), 140);
+    
+    return correctedState;
+  });
+};
+
+function handleAuto() {
+  if (config.hardMode) return;
+  
+  const now = Date.now();
+  if (now - lastPressTime < DEBOUNCE_TIME) return;
+  setLastPressTime(now);
+
+  setState((s) => {
+    const next = autoFill(digits, s);
+    
+    // Solo sumar 1 miss por usar Auto (no por dígitos saltados)
+    const correctedState = {
+      ...next,
+      correctInRun: s.correctInRun,
+      totalMisses: (s.totalMisses || 0) + 1,
+      currentStreak: 0,
+      bestStreak: Math.max(s.bestStreak, s.currentStreak),
+    };
+    
+    // Feedback visual
+    setLastPressedDigit("auto");
+    setLastPressWasCorrect(false);
+    
+    if (keyFeedbackTimeoutRef.current) {
+      clearTimeout(keyFeedbackTimeoutRef.current);
+    }
+    
+    keyFeedbackTimeoutRef.current = setTimeout(() => {
+      setLastPressedDigit(null);
+      setLastPressWasCorrect(null);
+    }, 80);
+    
+    // Vibración
+    if (typeof window !== 'undefined' && 'vibrate' in navigator) {
+      try {
+        navigator.vibrate(30);
+      } catch (e) {
+        console.log("Vibration not supported");
       }
-      
-      setFlash("bad");
-      if (flashRef.current) clearTimeout(flashRef.current);
-      flashRef.current = setTimeout(() => setFlash("none"), 140);
-      
-      return correctedState;
-    });
-  }
+    }
+    
+    setFlash("bad");
+    if (flashRef.current) clearTimeout(flashRef.current);
+    flashRef.current = setTimeout(() => setFlash("none"), 140);
+    
+    return correctedState;
+  });
+}
 
   if (loading) {
     return (
@@ -425,9 +502,11 @@ const pressDigit = (d) => {
     </div>
     {showOptions && <OptionsMenu />}
 
-      {/* Display: dígitos a la izquierda, blankBox a la derecha */}
-      <div style={styles.displayStripWrap}>
-              <div 
+    {/* Display: dígitos a la izquierda, blankBox a la derecha */}
+    <div style={styles.displayStripWrap}>
+
+      {/* Contenedor scrolleable (LO QUE YA TENÍAS) */}
+      <div 
         ref={stripRef}
         style={styles.displayStrip}
         className="hide-scrollbar"
@@ -454,7 +533,7 @@ const pressDigit = (d) => {
           <div key={i} style={styles.stripCell}>{x}</div>
         ))}
       </div>
-      </div>
+    </div>
 
       {/* Timer */}
       <div style={styles.timer}>
@@ -559,7 +638,7 @@ const styles = {
   },
 displayStrip: {
   display: "flex",
-  gap: 10,
+  gap: 6,
   overflowX: "auto",
   WebkitOverflowScrolling: "touch",
   cursor: "grab",
@@ -575,30 +654,31 @@ displayStrip: {
   width: "100%",
 },
   stripCell: {
-    width: 62,
-    height: 62,
-    borderRadius: 12,
+    width: 36, // Más pequeño para 10 visibles
+    height: 36,
+    borderRadius: 8,
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    fontSize: 34,
+    fontSize: 20, // Más pequeño
     fontWeight: 700,
     border: "1px solid rgba(255,255,255,0.18)",
     background: "rgba(255,255,255,0.06)",
     flexShrink: 0,
-  },
+},
+
   blankBox: {
-    width: 62,
-    height: 62,
-    borderRadius: 12,
+    width: 36, // Más pequeño
+    height: 36,
+    borderRadius: 8,
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    fontSize: 30,
+    fontSize: 18, // Más pequeño
     fontWeight: 700,
     border: "1px solid rgba(255,255,255,0.22)",
     background: "rgba(255,255,255,0.10)",
-    flexShrink: 0, // Importante: mantiene el tamaño
+    flexShrink: 0,
   },
   blankGood: {
     border: "1px solid rgba(120,255,180,0.55)",
@@ -744,6 +824,32 @@ menuButton: {
   cursor: "pointer",
   fontSize: 14,
   textAlign: "center",
+},
+
+  centuryIndicator: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "center",
+    minWidth: 70,
+    padding: "8px 12px",
+    background: "rgba(255,255,255,0.05)",
+    borderRadius: 10,
+    border: "1px solid rgba(255,255,255,0.12)",
+    marginRight: 12,
+    flexShrink: 0,
+  },
+
+  centuryLabel: {
+    fontSize: 14,
+    fontWeight: 700,
+    opacity: 0.9,
+  },
+
+  centurySubtitle: {
+    fontSize: 10,
+    opacity: 0.6,
+    marginTop: 2,
 },
 
 };
