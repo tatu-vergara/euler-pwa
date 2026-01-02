@@ -49,6 +49,17 @@ export default function TrainingScreen({ config, onBack }) {
   const userScrollingRef = useRef(false);
   const scrollTimeoutRef = useRef(null);
 
+  const [sessionStartTime] = useState(Date.now());
+  const [sessionStats, setSessionStats] = useState({
+    missesByHundreds: {},
+    missesByThousands: {},
+    timeByHundreds: {},
+    timeByThousands: {},
+    currentHundredStartTime: Date.now(),
+    currentThousandStartTime: Date.now(),
+  });
+  const [showSessionStats, setShowSessionStats] = useState(false);
+
   // 1) Cuando entras a Training, carga dígitos y resetea state
   useEffect(() => {
     let alive = true;
@@ -89,14 +100,17 @@ export default function TrainingScreen({ config, onBack }) {
     }
   }, [state.bestStreak, bestAllTime]);
 
-  // Timer start/stop según config.showTimer
+// Timer start/stop según config.showTimer Y showSessionStats
   useEffect(() => {
-    if (!config.showTimer) {
-      if (timerRef.current) clearInterval(timerRef.current);
-      timerRef.current = null;
-      setSeconds(0);
+    // Pausar si: no hay timer O stats modal abierto O options menu abierto
+    if (!config.showTimer || showSessionStats || showOptions) {
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
       return;
     }
+    
     if (timerRef.current) return;
 
     timerRef.current = setInterval(() => {
@@ -104,10 +118,12 @@ export default function TrainingScreen({ config, onBack }) {
     }, 1000);
 
     return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-      timerRef.current = null;
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
     };
-  }, [config.showTimer]);
+  }, [config.showTimer, showSessionStats, showOptions]); // ← Agrega showOptions
 
   const currentIndexHuman = state.index + 1;
 
@@ -238,6 +254,9 @@ const pressDigit = (d) => {
     const didAdvance = next.index !== beforeIndex;
     const isCorrect = didAdvance;
     
+    // Actualizar estadísticas
+  updateSessionStats(s.index, !isCorrect); // ← true si es miss
+
     // Verificar castigo
     const isUnderPunishment = revealPunishment > 0;
     
@@ -309,6 +328,9 @@ const handleReveal = () => {
     // Obtener los próximos 3 dígitos
     const nextThreeDigits = digits.slice(s.index, s.index + 3);
     
+    // Actualizar estadísticas (3 misses)
+  updateSessionStats(s.index, true); // ← AGREGAR ESTA LÍNEA
+
     // Crear texto que muestre los 3 dígitos
     const revealText = `Next 3 digits: ${nextThreeDigits.split('').join(' ')}`;
     
@@ -364,6 +386,9 @@ function handleAuto() {
 
   setState((s) => {
     const next = autoFill(digits, s);
+
+      // Actualizar estadísticas de sesión
+  updateSessionStats(s.index, true); // ← AGREGAR ESTA LÍNEA
     
     // Solo sumar 1 miss por usar Auto (no por dígitos saltados)
     const correctedState = {
@@ -404,6 +429,37 @@ function handleAuto() {
   });
 }
 
+  const updateSessionStats = (currentIndex, isMiss = false) => {
+    const currentHundred = Math.floor(currentIndex / 100) * 100;
+    const currentThousand = Math.floor(currentIndex / 1000) * 1000;
+    const now = Date.now();
+    
+    setSessionStats(prev => {
+      const newStats = {...prev};
+      
+      if (isMiss) {
+        newStats.missesByHundreds[currentHundred] = 
+          (newStats.missesByHundreds[currentHundred] || 0) + 1;
+        newStats.missesByThousands[currentThousand] = 
+          (newStats.missesByThousands[currentThousand] || 0) + 1;
+      }
+      
+      if (currentHundred !== Math.floor((currentIndex - 1) / 100) * 100) {
+        const timeSpent = Math.floor((now - prev.currentHundredStartTime) / 1000);
+        newStats.timeByHundreds[currentHundred - 100] = timeSpent;
+        newStats.currentHundredStartTime = now;
+      }
+      
+      if (currentThousand !== Math.floor((currentIndex - 1) / 1000) * 1000) {
+        const timeSpent = Math.floor((now - prev.currentThousandStartTime) / 1000);
+        newStats.timeByThousands[currentThousand - 1000] = timeSpent;
+        newStats.currentThousandStartTime = now;
+      }
+      
+      return newStats;
+    });
+  };
+
   if (loading) {
     return (
       <div style={styles.container}>
@@ -432,84 +488,86 @@ function handleAuto() {
 
   const blankChar = "□";
 
-  function OptionsMenu() {
-    return (
-      <div style={styles.optionsMenu}>
-        <div style={styles.optionsTitle}>Display & Reset Options</div>
-        
-        <label style={styles.optionItem}>
-          <input
-            type="checkbox"
-            checked={showStats.streak}
-            onChange={(e) => setShowStats(s => ({...s, streak: e.target.checked}))}
-            style={styles.checkbox}
-          />
-          <span>Show Current Streak</span>
-        </label>
-        
-        <label style={styles.optionItem}>
-          <input
-            type="checkbox"
-            checked={showStats.best}
-            onChange={(e) => setShowStats(s => ({...s, best: e.target.checked}))}
-            style={styles.checkbox}
-          />
-          <span>Show Best Streak</span>
-        </label>
-        
-        <label style={styles.optionItem}>
-          <input
-            type="checkbox"
-            checked={showStats.allTime}
-            onChange={(e) => setShowStats(s => ({...s, allTime: e.target.checked}))}
-            style={styles.checkbox}
-          />
-          <span>Show All-Time Best</span>
-        </label>
-        
-        <div style={styles.menuDivider} />
+function OptionsMenu() {
+  return (
+    <div style={styles.optionsMenu}>
+      <div style={styles.optionsTitle}>Display & Reset Options</div>
+      
+      {/* Checkboxes primero */}
+      <label style={styles.optionItem}>
+        <input
+          type="checkbox"
+          checked={showStats.streak}
+          onChange={(e) => setShowStats(s => ({...s, streak: e.target.checked}))}
+          style={styles.checkbox}
+        />
+        <span>Show Current Streak</span>
+      </label>
+      
+      <label style={styles.optionItem}>
+        <input
+          type="checkbox"
+          checked={showStats.best}
+          onChange={(e) => setShowStats(s => ({...s, best: e.target.checked}))}
+          style={styles.checkbox}
+        />
+        <span>Show Best Streak</span>
+      </label>
+      
+      <label style={styles.optionItem}>
+        <input
+          type="checkbox"
+          checked={showStats.allTime}
+          onChange={(e) => setShowStats(s => ({...s, allTime: e.target.checked}))}
+          style={styles.checkbox}
+        />
+        <span>Show All-Time Best</span>
+      </label>
+      
+      <div style={styles.menuDivider} />
+      
+      {/* Botones de acción con mejor espaciado */}
+      <div style={styles.actionButtons}>
+        <button 
+          style={styles.actionButton}
+          onClick={() => {
+            setShowSessionStats(true);
+            setShowOptions(false);
+          }}
+        >
+          📊 Session Stats
+        </button>
         
         <button 
-          style={styles.menuButton}
+          style={{...styles.actionButton, background: "rgba(255,100,100,0.2)"}}
           onClick={() => {
-            if (window.confirm("Reset all stats? Current progress will be kept.")) {
-              // 1. Resetear best streak en localStorage
+            if (window.confirm("Reset stats only? Your position will be kept.")) {
               localStorage.removeItem("euler_best_streak");
               setBestAllTime(0);
-              
-              // 2. Resetear SOLO estadísticas, manteniendo posición actual
               setState(s => ({
-                ...s, // Mantiene: index, startIndex, digits, revealText, etc.
-                // Solo resetea estas estadísticas:
+                ...s,
                 correctInRun: 0,
                 totalMisses: 0,
                 currentStreak: 0,
                 bestStreak: 0,
-                revealText: "", // Opcional: limpiar reveal
+                revealText: "",
               }));
-              
-              // 3. Resetear timer si está activo
               setSeconds(0);
-              
-              // 4. Resetear castigo si existe
               setRevealPunishment(0);
-              
-              // 5. Cerrar menú
               setShowOptions(false);
             }
           }}
         >
-          🔄 Reset Stats Only
+          🔄 Reset Stats
         </button>
         
         <button 
-          style={{...styles.menuButton, background: "rgba(255,50,50,0.3)", marginTop: 8}}
+          style={{...styles.actionButton, background: "rgba(255,50,50,0.3)"}}
           onClick={() => {
             if (window.confirm("FULL RESET: Restart from beginning? This cannot be undone.")) {
-              // Reset completo (vuelve al startDigit)
               localStorage.removeItem("euler_best_streak");
               setBestAllTime(0);
-              setState(makeInitialState(config)); // ← Este SÍ vuelve al inicio
+              setState(makeInitialState(config));
               setSeconds(0);
               setRevealPunishment(0);
               setShowOptions(false);
@@ -518,15 +576,145 @@ function handleAuto() {
         >
           ⚠️ Full Restart
         </button>
-
+        
         <button 
-          style={{...styles.menuButton, marginTop: 8}}
+          style={{...styles.actionButton, background: "rgba(255,255,255,0.1)"}}
           onClick={() => setShowOptions(false)}
         >
           Close
         </button>
       </div>
-    );
+    </div>
+  );
+}
+// --- Modal de estadísticas detalladas de la sesión ---
+
+  function SessionStatsModal() {
+  const totalDigits = state.index;
+  const totalTime = seconds;
+  
+  // Calcular dígitos por segundo 
+  const digitsPerSecond = totalTime > 0 
+    ? (totalDigits / totalTime).toFixed(2)
+    : '0.00';
+  
+  const avgMissesPer100 = totalDigits > 0
+    ? (state.totalMisses / (totalDigits / 100)).toFixed(2)
+    : '0.00';
+
+  // Calcular tiempo actual en centena/millar actual
+  const now = Date.now();
+  const currentHundred = Math.floor(state.index / 100) * 100;
+  const currentThousand = Math.floor(state.index / 1000) * 1000;
+  
+  const currentHundredTime = sessionStats.timeByHundreds[currentHundred] || 
+    Math.floor((now - sessionStats.currentHundredStartTime) / 1000);
+  
+  const currentThousandTime = sessionStats.timeByThousands[currentThousand] || 
+    Math.floor((now - sessionStats.currentThousandStartTime) / 1000);
+
+  return (
+    <div style={styles.modalOverlay} onClick={() => setShowSessionStats(false)}>
+      <div style={styles.modalContent} onClick={(e) => e.stopPropagation()}>
+        <div style={styles.modalHeader}>
+          <h3 style={{ margin: 0 }}>Training Session Details</h3>
+          <button 
+            style={styles.modalClose}
+            onClick={() => setShowSessionStats(false)}
+          >
+            ×
+          </button>
+        </div>
+        
+        {/* Stats Summary */}
+        <div style={styles.statsSummary}>
+          <div style={styles.statCard}>
+            <div style={styles.statValue}>{formatTime(totalTime)}</div>
+            <div style={styles.statLabel}>Total Time</div>
+          </div>
+          <div style={styles.statCard}>
+            <div style={styles.statValue}>{totalDigits}</div>
+            <div style={styles.statLabel}>Digits Completed</div>
+          </div>
+          <div style={styles.statCard}>
+            <div style={styles.statValue}>{digitsPerSecond}</div>
+            <div style={styles.statLabel}>Digits/Second</div>
+          </div>
+          <div style={styles.statCard}>
+            <div style={styles.statValue}>{avgMissesPer100}</div>
+            <div style={styles.statLabel}>Avg Misses/100 digits</div>
+          </div>
+        </div>
+        
+        {/* Current Progress */}
+        <div style={styles.currentProgress}>
+          <div style={styles.progressSection}>
+            <div style={styles.progressLabel}>Current Hundred ({currentHundred+1}-{currentHundred+100})</div>
+            <div style={styles.progressValue}>
+              Time: {currentHundredTime}s | 
+              Misses: {sessionStats.missesByHundreds[currentHundred] || 0}
+            </div>
+          </div>
+          <div style={styles.progressSection}>
+            <div style={styles.progressLabel}>Current Thousand ({currentThousand+1}-{currentThousand+1000})</div>
+            <div style={styles.progressValue}>
+              Time: {currentThousandTime}s | 
+              Misses: {sessionStats.missesByThousands[currentThousand] || 0}
+            </div>
+          </div>
+        </div>
+        
+        {/* Detailed Tables */}
+        <div style={styles.statsTables}>
+          {/* Misses by Hundreds */}
+          <div style={styles.tableSection}>
+            <h4 style={styles.tableTitle}>Misses by Hundreds</h4>
+            {Object.keys(sessionStats.missesByHundreds).length > 0 ? (
+              <div style={styles.table}>
+                {Object.entries(sessionStats.missesByHundreds)
+                  .sort((a, b) => parseInt(a[0]) - parseInt(b[0]))
+                  .map(([hundred, misses]) => (
+                    <div key={hundred} style={styles.tableRow}>
+                      <span style={styles.tableCell}>
+                        {parseInt(hundred)+1}-{parseInt(hundred)+100}:
+                      </span>
+                      <span style={styles.tableCell}>
+                        {misses} miss{misses !== 1 ? 'es' : ''}
+                      </span>
+                    </div>
+                  ))}
+              </div>
+            ) : (
+              <div style={styles.emptyTable}>No misses recorded yet</div>
+            )}
+          </div>
+          
+          {/* Misses by Thousands */}
+          <div style={styles.tableSection}>
+            <h4 style={styles.tableTitle}>Misses by Thousands</h4>
+            {Object.keys(sessionStats.missesByThousands).length > 0 ? (
+              <div style={styles.table}>
+                {Object.entries(sessionStats.missesByThousands)
+                  .sort((a, b) => parseInt(a[0]) - parseInt(b[0]))
+                  .map(([thousand, misses]) => (
+                    <div key={thousand} style={styles.tableRow}>
+                      <span style={styles.tableCell}>
+                        {parseInt(thousand)+1}-{parseInt(thousand)+1000}:
+                      </span>
+                      <span style={styles.tableCell}>
+                        {misses} miss{misses !== 1 ? 'es' : ''}
+                      </span>
+                    </div>
+                  ))}
+              </div>
+            ) : (
+              <div style={styles.emptyTable}>No misses recorded yet</div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
   return (
@@ -542,6 +730,7 @@ function handleAuto() {
         </button>
     </div>
     {showOptions && <OptionsMenu />}
+    {showSessionStats && <SessionStatsModal />}
 
     {/* Display: dígitos a la izquierda, blankBox a la derecha */}
     <div style={styles.displayStripWrap}>
@@ -847,9 +1036,15 @@ optionItem: {
   display: "flex",
   alignItems: "center",
   gap: 10,
-  marginBottom: 10,
+  marginBottom: 12, // Aumentado de 10
   fontSize: 14,
   cursor: "pointer",
+  padding: "6px 8px",
+  borderRadius: 6,
+  transition: 'background 0.2s',
+  '&:hover': {
+    background: 'rgba(255,255,255,0.05)',
+  },
 },
 
 checkbox: {
@@ -902,5 +1097,192 @@ menuButton: {
     marginTop: 2,
 },
 
+  // Agrega estos estilos al final:
+modalOverlay: {
+  position: 'fixed',
+  top: 0,
+  left: 0,
+  right: 0,
+  bottom: 0,
+  backgroundColor: 'rgba(0, 0, 0, 0.85)',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  zIndex: 2000,
+  backdropFilter: 'blur(5px)',
+  padding: 16,
+},
+
+modalContent: {
+  backgroundColor: 'rgba(20, 20, 20, 0.95)',
+  borderRadius: 16,
+  padding: 20,
+  maxWidth: 500,
+  width: '100%',
+  maxHeight: '85vh',
+  overflowY: 'auto',
+  border: '1px solid rgba(255,255,255,0.15)',
+  boxShadow: '0 10px 30px rgba(0,0,0,0.5)',
+},
+
+modalHeader: {
+  display: 'flex',
+  justifyContent: 'space-between',
+  alignItems: 'center',
+  marginBottom: 20,
+  borderBottom: '1px solid rgba(255,255,255,0.1)',
+  paddingBottom: 12,
+},
+
+modalClose: {
+  background: 'none',
+  border: 'none',
+  color: '#fff',
+  fontSize: 28,
+  cursor: 'pointer',
+  opacity: 0.7,
+  padding: '0 8px',
+  lineHeight: 1,
+  '&:hover': {
+    opacity: 1,
+  },
+},
+
+statsSummary: {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(2, 1fr)',
+  gap: 12,
+  marginBottom: 20,
+},
+
+statCard: {
+  background: 'rgba(255,255,255,0.05)',
+  borderRadius: 10,
+  padding: 16,
+  textAlign: 'center',
+  border: '1px solid rgba(255,255,255,0.08)',
+},
+
+statValue: {
+  fontSize: 22,
+  fontWeight: 'bold',
+  marginBottom: 4,
+  color: '#fff',
+},
+
+statLabel: {
+  fontSize: 12,
+  opacity: 0.7,
+  color: '#ccc',
+},
+
+currentProgress: {
+  background: 'rgba(100, 150, 255, 0.08)',
+  borderRadius: 10,
+  padding: 16,
+  marginBottom: 20,
+  border: '1px solid rgba(100, 150, 255, 0.2)',
+},
+
+progressSection: {
+  marginBottom: 12,
+  '&:last-child': {
+    marginBottom: 0,
+  },
+},
+
+progressLabel: {
+  fontSize: 14,
+  fontWeight: 600,
+  marginBottom: 4,
+  color: '#aaccff',
+},
+
+progressValue: {
+  fontSize: 13,
+  opacity: 0.9,
+  color: '#ccc',
+},
+
+statsTables: {
+  display: 'grid',
+  gridTemplateColumns: '1fr',
+  gap: 20,
+},
+
+tableSection: {
+  background: 'rgba(255,255,255,0.03)',
+  borderRadius: 10,
+  padding: 16,
+  border: '1px solid rgba(255,255,255,0.05)',
+},
+
+tableTitle: {
+  marginTop: 0,
+  marginBottom: 12,
+  fontSize: 16,
+  opacity: 0.9,
+  color: '#fff',
+},
+
+table: {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 8,
+  maxHeight: 200,
+  overflowY: 'auto',
+  paddingRight: 8,
+},
+
+tableRow: {
+  display: 'flex',
+  justifyContent: 'space-between',
+  padding: '8px 0',
+  borderBottom: '1px solid rgba(255,255,255,0.03)',
+  fontSize: 14,
+  '&:last-child': {
+    borderBottom: 'none',
+  },
+},
+
+tableCell: {
+  color: '#ddd',
+},
+
+emptyTable: {
+  textAlign: 'center',
+  padding: 20,
+  opacity: 0.5,
+  fontSize: 14,
+  color: '#aaa',
+},
+
+// Agrega estos estilos:
+actionButtons: {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 8,
+},
+
+actionButton: {
+  width: "100%",
+  padding: "12px 14px",
+  background: "rgba(100, 150, 255, 0.15)",
+  color: "#fff",
+  border: "1px solid rgba(100, 150, 255, 0.3)",
+  borderRadius: 8,
+  cursor: "pointer",
+  fontSize: 14,
+  textAlign: "center",
+  fontWeight: 600,
+  transition: 'all 0.2s',
+  '&:hover': {
+    background: "rgba(100, 150, 255, 0.25)",
+    transform: 'translateY(-1px)',
+  },
+  '&:active': {
+    transform: 'translateY(0)',
+  },
+},
 
 };
