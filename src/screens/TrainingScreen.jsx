@@ -192,6 +192,12 @@ export default function TrainingScreen({ config, onBack }) {
     return digits.slice(start, end).split("");
   }, [digits, state.index, state.startIndex, config.hardMode]);
 
+  const accuracyRatio = useMemo(() => {
+    const totalAttempts = state.correctInRun + state.totalMisses;
+    if (totalAttempts === 0) return 100;
+    return Math.round((state.correctInRun / totalAttempts) * 100);
+  }, [state.correctInRun, state.totalMisses]);
+
   // Auto-scroll al final (derecha) cuando avanzas, SOLO si el usuario no está explorando
   useEffect(() => {
     const el = stripRef.current;
@@ -544,6 +550,15 @@ function handleAuto() {
       <div style={styles.counters}>
         <div style={{ opacity: 0.8 }}>Correct: {state.correctInRun}</div>
         <div style={{ opacity: 0.8 }}>Misses: {state.totalMisses}</div>
+        <div style={{ 
+          opacity: 0.9, 
+          fontWeight: 700,
+          color: accuracyRatio >= 90 ? "#88ff88" : 
+                accuracyRatio >= 70 ? "#ffff88" : 
+                "#ff8888"
+        }}>
+          {accuracyRatio}%
+        </div>
       </div>
 
   {(showStats.streak || showStats.best || showStats.allTime) && (
@@ -851,5 +866,6 @@ menuButton: {
     opacity: 0.6,
     marginTop: 2,
 },
+
 
 };
