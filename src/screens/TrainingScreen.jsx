@@ -723,17 +723,17 @@ displayStrip: {
     fontWeight: 700,
   },
   keypad: {
-    marginTop: "10px", // CAMBIADO de "auto" a "10px" (empuja hacia arriba)
+    marginTop: "10px",
     display: "grid",
     gridTemplateColumns: "repeat(3, 1fr)",
-    gap: "10px", // CAMBIADO de 12 a 10 (teclas más juntas)
+    gap: "12px", // Aumentado de 10px a 12px (20% más)
   },
 
   key: {
-    padding: "16px", // CAMBIADO de 18 a 16 (teclas más pequeñas)
-    fontSize: 22, // CAMBIADO de 24 a 22 (números más pequeños)
+    padding: "20px", // Aumentado de 16px a 20px (25% más)
+    fontSize: 26, // Aumentado de 22 a 26 (18% más)
     fontWeight: 800,
-    borderRadius: 16,
+    borderRadius: 18, // Un poco más redondeado
     background: "rgba(255,255,255,0.06)",
     color: "#fff",
     borderWidth: "1px",
