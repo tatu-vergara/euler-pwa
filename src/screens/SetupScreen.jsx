@@ -1,4 +1,13 @@
 export default function SetupScreen({ config, onChange, onStart }) {
+  // Función para saltar a una posición
+  const jumpToPosition = (increment) => {
+    const newPosition = Math.max(1, (config.startDigit || 1) + increment);
+    onChange({
+      ...config,
+      startDigit: newPosition,
+    });
+  };
+
   return (
     <div style={styles.container}>
       <h1 style={styles.title}>Euler Trainer</h1>
@@ -25,6 +34,36 @@ export default function SetupScreen({ config, onChange, onStart }) {
         />
       </label>
 
+      {/* NUEVO: Botones de salto rápido */}
+      <div style={styles.jumpSection}>
+        <div style={styles.jumpLabel}>Quick jump:</div>
+        <div style={styles.jumpButtons}>
+          <button 
+            style={styles.jumpButton}
+            onClick={() => jumpToPosition(100)}
+            title={`Jump to decimal ${(config.startDigit || 1) + 100}`}
+          >
+            +100
+          </button>
+          <button 
+            style={styles.jumpButton}
+            onClick={() => jumpToPosition(1000)}
+            title={`Jump to decimal ${(config.startDigit || 1) + 1000}`}
+          >
+            +1000
+          </button>
+          <button 
+            style={styles.jumpButton}
+            onClick={() => jumpToPosition(10000)}
+            title={`Jump to decimal ${(config.startDigit || 1) + 10000}`}
+          >
+            +10000
+          </button>
+        </div>
+        <div style={styles.jumpNote}>
+          Current: decimal {config.startDigit || 1}
+        </div>
+      </div>
 
       <div style={styles.row}>
         <label style={styles.toggleBox}>
@@ -54,22 +93,20 @@ export default function SetupScreen({ config, onChange, onStart }) {
 }
 
 const styles = {
-container: {
-  minHeight: "100dvh",
-  background: "#000",
-  color: "#fff",
-  display: "flex",
-  flexDirection: "column",
-  justifyContent: "center",
-  padding: "24px",
-  gap: "16px",
-
-  width: "100%",
-  maxWidth: 520,
-  margin: "0 auto",
-  boxSizing: "border-box",
-},
-
+  container: {
+    minHeight: "100dvh",
+    background: "#000",
+    color: "#fff",
+    display: "flex",
+    flexDirection: "column",
+    justifyContent: "center",
+    padding: "24px",
+    gap: "16px",
+    width: "100%",
+    maxWidth: 520,
+    margin: "0 auto",
+    boxSizing: "border-box",
+  },
   title: {
     textAlign: "center",
     marginBottom: "24px",
@@ -87,6 +124,43 @@ container: {
     border: "1px solid #333",
     borderRadius: "8px",
   },
+  // NUEVOS ESTILOS:
+  jumpSection: {
+    marginTop: 8,
+    marginBottom: 8,
+    padding: "12px",
+    background: "rgba(255,255,255,0.03)",
+    borderRadius: 10,
+    border: "1px solid rgba(255,255,255,0.08)",
+  },
+  jumpLabel: {
+    fontSize: 14,
+    opacity: 0.8,
+    marginBottom: 8,
+  },
+  jumpButtons: {
+    display: "flex",
+    gap: 8,
+    marginBottom: 8,
+  },
+  jumpButton: {
+    flex: 1,
+    padding: "10px",
+    background: "rgba(100, 150, 255, 0.15)",
+    color: "#88bbff",
+    border: "1px solid rgba(100, 150, 255, 0.3)",
+    borderRadius: 8,
+    fontSize: 14,
+    fontWeight: 600,
+    cursor: "pointer",
+    transition: "background 0.2s",
+  },
+  jumpNote: {
+    fontSize: 12,
+    opacity: 0.6,
+    textAlign: "center",
+  },
+  // ESTILOS EXISTENTES:
   row: {
     display: "flex",
     gap: "12px",

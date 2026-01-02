@@ -435,7 +435,7 @@ function handleAuto() {
   function OptionsMenu() {
     return (
       <div style={styles.optionsMenu}>
-        <div style={styles.optionsTitle}>Display Options</div>
+        <div style={styles.optionsTitle}>Display & Reset Options</div>
         
         <label style={styles.optionItem}>
           <input
@@ -472,18 +472,53 @@ function handleAuto() {
         <button 
           style={styles.menuButton}
           onClick={() => {
-            if (window.confirm("Reset all stats? This cannot be undone.")) {
+            if (window.confirm("Reset all stats? Current progress will be kept.")) {
+              // 1. Resetear best streak en localStorage
               localStorage.removeItem("euler_best_streak");
               setBestAllTime(0);
-              setState(makeInitialState(config));
+              
+              // 2. Resetear SOLO estadísticas, manteniendo posición actual
+              setState(s => ({
+                ...s, // Mantiene: index, startIndex, digits, revealText, etc.
+                // Solo resetea estas estadísticas:
+                correctInRun: 0,
+                totalMisses: 0,
+                currentStreak: 0,
+                bestStreak: 0,
+                revealText: "", // Opcional: limpiar reveal
+              }));
+              
+              // 3. Resetear timer si está activo
               setSeconds(0);
+              
+              // 4. Resetear castigo si existe
+              setRevealPunishment(0);
+              
+              // 5. Cerrar menú
               setShowOptions(false);
             }
           }}
         >
-          🔄 Reset All Stats
+          🔄 Reset Stats Only
         </button>
         
+        <button 
+          style={{...styles.menuButton, background: "rgba(255,50,50,0.3)", marginTop: 8}}
+          onClick={() => {
+            if (window.confirm("FULL RESET: Restart from beginning? This cannot be undone.")) {
+              // Reset completo (vuelve al startDigit)
+              localStorage.removeItem("euler_best_streak");
+              setBestAllTime(0);
+              setState(makeInitialState(config)); // ← Este SÍ vuelve al inicio
+              setSeconds(0);
+              setRevealPunishment(0);
+              setShowOptions(false);
+            }
+          }}
+        >
+          ⚠️ Full Restart
+        </button>
+
         <button 
           style={{...styles.menuButton, marginTop: 8}}
           onClick={() => setShowOptions(false)}
