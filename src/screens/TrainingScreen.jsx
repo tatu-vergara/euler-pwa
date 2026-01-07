@@ -637,7 +637,9 @@ function OptionsMenu() {
 // --- Modal de estadísticas detalladas de la sesión ---
 
   function SessionStatsModal() {
-  const totalDigits = state.index;
+  // Calcular dígitos REALMENTE completados: posición actual - posición inicial + 1
+  const startPosition = config.startDigit || 1;
+  const digitsCompleted = Math.max(0, state.index - startPosition + 1);
   const totalTime = seconds;
   
   // Calcular dígitos por segundo 
@@ -680,7 +682,7 @@ function OptionsMenu() {
             <div style={styles.statLabel}>Total Time</div>
           </div>
           <div style={styles.statCard}>
-            <div style={styles.statValue}>{totalDigits}</div>
+            <div style={styles.statValue}>{digitsCompleted}</div>
             <div style={styles.statLabel}>Digits Completed</div>
           </div>
           <div style={styles.statCard}>
