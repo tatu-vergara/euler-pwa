@@ -61,6 +61,7 @@ export default function TrainingScreen({ config, onBack }) {
   const [showSessionStats, setShowSessionStats] = useState(false);
 
   const SESSION_STORAGE_KEY = 'euler_training_session';
+  const [showAccuracy, setShowAccuracy] = useState(true);
 
   // 1) Cuando entras a Training, carga dígitos y resetea state
   useEffect(() => {
@@ -830,9 +831,15 @@ function OptionsMenu() {
           <span style={styles.counterLabel}>Misses:</span>
           <span style={styles.counterValue}>{state.totalMisses}</span>
         </div>
-        <div style={styles.counterItem}>
+        <div 
+          style={styles.counterItem}
+          onClick={() => setShowAccuracy(!showAccuracy)}
+          title="Click to show/hide accuracy"
+        >
           <span style={styles.counterLabel}>Accuracy:</span>
-          <span style={styles.counterValue}>{accuracyRatio}%</span>
+          <span style={styles.counterValue}>
+            {showAccuracy ? `${accuracyRatio}%` : "—"}
+          </span>
         </div>
       </div>
 
