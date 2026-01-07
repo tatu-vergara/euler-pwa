@@ -60,6 +60,8 @@ export default function TrainingScreen({ config, onBack }) {
   });
   const [showSessionStats, setShowSessionStats] = useState(false);
 
+  const SESSION_STORAGE_KEY = 'euler_training_session';
+
   // 1) Cuando entras a Training, carga dígitos y resetea state
   useEffect(() => {
     let alive = true;
@@ -70,6 +72,30 @@ export default function TrainingScreen({ config, onBack }) {
       .then((d) => {
         if (!alive) return;
         setDigits(d);
+        // Intentar cargar sesión guardada
+      try {
+        const saved = localStorage.getItem(SESSION_STORAGE_KEY);
+        if (saved) {
+          const sessionData = JSON.parse(saved);
+          // Verificar que sea de la misma configuración
+          if (sessionData.config.startDigit === config.startDigit) {
+            setState(sessionData.state);
+            setSeconds(sessionData.seconds);
+            setSessionStats(sessionData.sessionStats || {
+              missesByHundreds: {},
+              missesByThousands: {},
+              timeByHundreds: {},
+              timeByThousands: {},
+              currentHundredStartTime: Date.now(),
+              currentThousandStartTime: Date.now(),
+            });
+            setLoading(false);
+            return; // ¡IMPORTANTE! Salir aquí
+          }
+        }
+      } catch (e) {
+        console.warn("Could not load saved session");
+      }
         setState(makeInitialState(config));
 
         const saved = Number(localStorage.getItem("euler_best_streak") || 0);
@@ -239,6 +265,27 @@ export default function TrainingScreen({ config, onBack }) {
     setState(s => ({ ...s, revealText: "" }));
   }
 }, [revealPunishment, state.revealText]);
+
+  useEffect(() => {
+  if (loading || err || !digits) return;
+  
+  const interval = setInterval(() => {
+    try {
+      const sessionData = {
+        state: state,
+        seconds: seconds,
+        sessionStats: sessionStats,
+        timestamp: Date.now(),
+        config: config,
+      };
+      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(sessionData));
+    } catch (e) {
+      console.warn("Could not save session");
+    }
+  }, 5000); // Guardar cada 5 segundos
+  
+  return () => clearInterval(interval);
+}, [loading, err, digits, state, seconds, sessionStats, config]);
 
 const pressDigit = (d) => {
   if (!digits) return;
