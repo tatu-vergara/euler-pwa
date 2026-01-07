@@ -819,17 +819,17 @@ function OptionsMenu() {
 
       {/* Counters */}
       <div style={styles.verticalCounters}>
-        <div style={styles.counterColumn}>
-          <div style={styles.counterValue}>{state.correctInRun}</div>
-          <div style={styles.counterLabel}>Correct</div>
+        <div style={styles.counterItem}>
+          <span style={styles.counterLabel}>Correct:</span>
+          <span style={styles.counterValue}>{state.correctInRun}</span>
         </div>
-        <div style={styles.counterColumn}>
-          <div style={styles.counterValue}>{state.totalMisses}</div>
-          <div style={styles.counterLabel}>Misses</div>
+        <div style={styles.counterItem}>
+          <span style={styles.counterLabel}>Misses:</span>
+          <span style={styles.counterValue}>{state.totalMisses}</span>
         </div>
-        <div style={styles.counterColumn}>
-          <div style={styles.counterValue}>{accuracyRatio}%</div>
-          <div style={styles.counterLabel}>Accuracy</div>
+        <div style={styles.counterItem}>
+          <span style={styles.counterLabel}>Accuracy:</span>
+          <span style={styles.counterValue}>{accuracyRatio}%</span>
         </div>
       </div>
 
@@ -1335,30 +1335,31 @@ actionButton: {
 
 verticalCounters: {
   display: "flex",
-  justifyContent: "space-around",
-  alignItems: "center",
-  marginTop: 8,
-  marginBottom: 8,
-},
-
-counterColumn: {
-  display: "flex",
   flexDirection: "column",
-  alignItems: "center",
-  minWidth: 70,
+  alignItems: "flex-start",
+  marginLeft: 16,
+  marginTop: 4,
+  marginBottom: 4,
+  gap: 4,
 },
 
-counterValue: {
-  fontSize: 24,
-  fontWeight: "bold",
-  marginBottom: 4,
+counterItem: {
+  display: "flex",
+  alignItems: "center",
+  gap: 8,
 },
 
 counterLabel: {
   fontSize: 12,
   opacity: 0.7,
-  textTransform: "uppercase",
-  letterSpacing: 0.5,
+  minWidth: 70,
+  textAlign: "right",
+},
+
+counterValue: {
+  fontSize: 14,
+  fontWeight: "bold",
+  minWidth: 40,
 },
 
 };
