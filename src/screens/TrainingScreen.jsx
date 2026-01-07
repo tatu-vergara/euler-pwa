@@ -818,17 +818,18 @@ function OptionsMenu() {
       </div>
 
       {/* Counters */}
-      <div style={styles.counters}>
-        <div style={{ opacity: 0.8 }}>Correct: {state.correctInRun}</div>
-        <div style={{ opacity: 0.8 }}>Misses: {state.totalMisses}</div>
-        <div style={{ 
-          opacity: 0.9, 
-          fontWeight: 700,
-          color: accuracyRatio >= 90 ? "#88ff88" : 
-                accuracyRatio >= 70 ? "#ffff88" : 
-                "#ff8888"
-        }}>
-          {accuracyRatio}%
+      <div style={styles.verticalCounters}>
+        <div style={styles.counterColumn}>
+          <div style={styles.counterValue}>{state.correctInRun}</div>
+          <div style={styles.counterLabel}>Correct</div>
+        </div>
+        <div style={styles.counterColumn}>
+          <div style={styles.counterValue}>{state.totalMisses}</div>
+          <div style={styles.counterLabel}>Misses</div>
+        </div>
+        <div style={styles.counterColumn}>
+          <div style={styles.counterValue}>{accuracyRatio}%</div>
+          <div style={styles.counterLabel}>Accuracy</div>
         </div>
       </div>
 
@@ -1330,6 +1331,34 @@ actionButton: {
   '&:active': {
     transform: 'translateY(0)',
   },
+},
+
+verticalCounters: {
+  display: "flex",
+  justifyContent: "space-around",
+  alignItems: "center",
+  marginTop: 8,
+  marginBottom: 8,
+},
+
+counterColumn: {
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  minWidth: 70,
+},
+
+counterValue: {
+  fontSize: 24,
+  fontWeight: "bold",
+  marginBottom: 4,
+},
+
+counterLabel: {
+  fontSize: 12,
+  opacity: 0.7,
+  textTransform: "uppercase",
+  letterSpacing: 0.5,
 },
 
 };
