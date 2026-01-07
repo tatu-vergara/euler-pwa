@@ -642,13 +642,14 @@ function OptionsMenu() {
   const digitsCompleted = Math.max(0, state.index - startPosition + 1);
   const totalTime = seconds;
   
-  // Calcular dígitos por segundo 
+// Calcular dígitos por segundo REAL: solo correctos / tiempo total
   const digitsPerSecond = totalTime > 0 
-    ? (totalDigits / totalTime).toFixed(2)
+    ? (state.correctInRun / totalTime).toFixed(2) // Solo dígitos correctos
     : '0.00';
   
-  const avgMissesPer100 = totalDigits > 0
-    ? (state.totalMisses / (totalDigits / 100)).toFixed(2)
+// Calcular misses por 100 dígitos REAL: (misses / dígitos completados) * 100
+  const avgMissesPer100 = digitsCompleted > 0
+    ? ((state.totalMisses / digitsCompleted) * 100).toFixed(2)
     : '0.00';
 
   // Calcular tiempo actual en centena/millar actual
