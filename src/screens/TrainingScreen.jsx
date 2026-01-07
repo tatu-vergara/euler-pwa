@@ -26,9 +26,9 @@ export default function TrainingScreen({ config, onBack }) {
   }, [state.index]);
   // Estado para controlar qué stats mostrar
   const [showStats, setShowStats] = useState({
-    streak: true,
-    best: true,
-    allTime: true,
+    streak: false,  // Cambiado de true a false
+    best: false,    // Cambiado de true a false
+    allTime: false, // Cambiado de true a false
   });
   // Estado para controlar visibilidad del menú
   const [showOptions, setShowOptions] = useState(false);
