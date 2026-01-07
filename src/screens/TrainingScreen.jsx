@@ -33,7 +33,7 @@ export default function TrainingScreen({ config, onBack }) {
   // Estado para controlar visibilidad del menú
   const [showOptions, setShowOptions] = useState(false);
   const [lastPressTime, setLastPressTime] = useState(0);
-  const DEBOUNCE_TIME = 50; // ms - más rápido que 150ms
+  const DEBOUNCE_TIME = 20; // ms - más rápido que 150ms
   
   // Nuevos estados para feedback del teclado
   const [lastPressedDigit, setLastPressedDigit] = useState(null);
@@ -320,12 +320,12 @@ const pressDigit = (d) => {
       keyFeedbackTimeoutRef.current = setTimeout(() => {
         setLastPressedDigit(null);
         setLastPressWasCorrect(null);
-      }, 40);
+      }, 25);
     } else {
       keyFeedbackTimeoutRef.current = setTimeout(() => {
         setLastPressedDigit(null);
         setLastPressWasCorrect(null);
-      }, 80);
+      }, 40);
     }
     
     // Vibrar solo en errores REALES (no errores durante castigo)
@@ -406,7 +406,7 @@ const handleReveal = () => {
     keyFeedbackTimeoutRef.current = setTimeout(() => {
       setLastPressedDigit(null);
       setLastPressWasCorrect(null);
-    }, 80);
+    }, 40);
     
     // Vibración
     if (typeof window !== 'undefined' && 'vibrate' in navigator) {
@@ -458,7 +458,7 @@ function handleAuto() {
     keyFeedbackTimeoutRef.current = setTimeout(() => {
       setLastPressedDigit(null);
       setLastPressWasCorrect(null);
-    }, 80);
+    }, 40);
     
     // Vibración
     if (typeof window !== 'undefined' && 'vibrate' in navigator) {
@@ -1036,7 +1036,7 @@ displayStrip: {
     borderWidth: "1px",
     borderStyle: "solid",
     borderColor: "rgba(255,255,255,0.18)",
-    transition: "background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease",
+    transition: "all 0.08s ease", // Cambia a 0.08s (más rápido)
     WebkitTapHighlightColor: "transparent",
     outline: "none",
     userSelect: "none",
