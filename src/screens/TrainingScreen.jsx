@@ -61,7 +61,7 @@ export default function TrainingScreen({ config, onBack }) {
   const [showSessionStats, setShowSessionStats] = useState(false);
 
   const SESSION_STORAGE_KEY = 'euler_training_session';
-  const [showAccuracy, setShowAccuracy] = useState(true);
+  const [showCounters, setShowCounters] = useState(true);
 
   // 1) Cuando entras a Training, carga dígitos y resetea state
   useEffect(() => {
@@ -822,23 +822,27 @@ function OptionsMenu() {
       </div>
 
       {/* Counters */}
-      <div style={styles.verticalCounters}>
+      <div 
+        style={styles.verticalCounters}
+        onClick={() => setShowCounters(!showCounters)}
+        title="Click to show/hide all counters"
+      >
         <div style={styles.counterItem}>
           <span style={styles.counterLabel}>Correct:</span>
-          <span style={styles.counterValue}>{state.correctInRun}</span>
+          <span style={styles.counterValue}>
+            {showCounters ? state.correctInRun : "—"}
+          </span>
         </div>
         <div style={styles.counterItem}>
           <span style={styles.counterLabel}>Misses:</span>
-          <span style={styles.counterValue}>{state.totalMisses}</span>
+          <span style={styles.counterValue}>
+            {showCounters ? state.totalMisses : "—"}
+          </span>
         </div>
-        <div 
-          style={styles.counterItem}
-          onClick={() => setShowAccuracy(!showAccuracy)}
-          title="Click to show/hide accuracy"
-        >
+        <div style={styles.counterItem}>
           <span style={styles.counterLabel}>Accuracy:</span>
           <span style={styles.counterValue}>
-            {showAccuracy ? `${accuracyRatio}%` : "—"}
+            {showCounters ? `${accuracyRatio}%` : "—"}
           </span>
         </div>
       </div>
@@ -1351,6 +1355,16 @@ verticalCounters: {
   marginTop: 4,
   marginBottom: 4,
   gap: 4,
+  cursor: "pointer", // Hace todo el bloque clickeable
+  padding: "8px 12px", // Un poco más de área para click
+  borderRadius: 8, // Bordes redondeados
+  background: "rgba(255,255,255,0.02)", // Fondo sutil
+  border: "1px solid rgba(255,255,255,0.05)", // Borde sutil
+  transition: "all 0.2s",
+  "&:hover": {
+    background: "rgba(255,255,255,0.04)",
+    borderColor: "rgba(255,255,255,0.1)",
+  },
 },
 
 counterItem: {
@@ -1371,5 +1385,7 @@ counterValue: {
   fontWeight: "bold",
   minWidth: 40,
 },
+
+
 
 };
