@@ -650,18 +650,18 @@ function OptionsMenu() {
 }
 // --- Modal de estadísticas detalladas de la sesión ---
 
-  function SessionStatsModal() {
-  // Calcular dígitos REALMENTE completados: posición actual - posición inicial + 1
+function SessionStatsModal() {
+  // Calcular dígitos REALMENTE completados
   const startPosition = config.startDigit || 1;
   const digitsCompleted = Math.max(0, state.index - startPosition + 1);
   const totalTime = seconds;
   
-// Calcular dígitos por segundo REAL: solo correctos / tiempo total
+  // Calcular dígitos por segundo REAL: solo correctos / tiempo total
   const digitsPerSecond = totalTime > 0 
-    ? (state.correctInRun / totalTime).toFixed(2) // Solo dígitos correctos
+    ? (state.correctInRun / totalTime).toFixed(2)
     : '0.00';
   
-// Calcular misses por 100 dígitos REAL: (misses / dígitos completados) * 100
+  // Calcular misses por 100 dígitos REAL
   const avgMissesPer100 = digitsCompleted > 0
     ? ((state.totalMisses / digitsCompleted) * 100).toFixed(2)
     : '0.00';
@@ -671,34 +671,42 @@ function OptionsMenu() {
   const currentHundred = Math.floor(state.index / 100) * 100;
   const currentThousand = Math.floor(state.index / 1000) * 1000;
   
-  const currentHundredTime = sessionStats.timeByHundreds[currentHundred] || 
-    Math.floor((now - sessionStats.currentHundredStartTime) / 1000);
+  const currentHundredTime = sessionStats.timeByHundreds?.[currentHundred] || 
+    Math.floor((now - (sessionStats.currentHundredStartTime || now)) / 1000);
   
-  const currentThousandTime = sessionStats.timeByThousands[currentThousand] || 
-    Math.floor((now - sessionStats.currentThousandStartTime) / 1000);
+  const currentThousandTime = sessionStats.timeByThousands?.[currentThousand] || 
+    Math.floor((now - (sessionStats.currentThousandStartTime || now)) / 1000);
 
+  // Función para generar rangos COMPLETOS
   const generateCompleteRanges = (type) => {
-  const startPos = config.startDigit || 1;
-  const currentPos = state.index;
-  
-  if (type === 'hundreds') {
-    const ranges = [];
-    const firstHundred = Math.floor((startPos - 1) / 100) * 100;
-    const lastHundred = Math.floor((currentPos - 1) / 100) * 100;
+    const startPos = config.startDigit || 1;
+    const currentPos = state.index;
     
-    for (let hundred = firstHundred; hundred <= lastHundred; hundred += 100) {
-      const start = hundred + 1;
-      const end = hundred + 100;
-      const misses = sessionStats.missesByHundreds[hundred] || 0;
-      const reveals = sessionStats.revealsByHundreds[hundred] || 0;
+    if (type === 'hundreds') {
+      const ranges = [];
+      const firstHundred = Math.floor((startPos - 1) / 100) * 100;
+      const lastHundred = Math.floor((currentPos - 1) / 100) * 100;
       
-      if (misses > 0 || reveals > 0 || hundred === lastHundred) {
-        ranges.push({ hundred, start, end, misses, reveals });
+      // Si no hemos avanzado suficiente, mostrar al menos la primera centena
+      const targetHundred = Math.max(firstHundred, lastHundred);
+      
+      for (let hundred = firstHundred; hundred <= targetHundred; hundred += 100) {
+        const start = hundred + 1;
+        const end = hundred + 100;
+        const misses = sessionStats.missesByHundreds?.[hundred] || 0;
+        const reveals = sessionStats.revealsByHundreds?.[hundred] || 0;
+        
+        ranges.push({ 
+          hundred, 
+          start, 
+          end, 
+          misses, 
+          reveals 
+        });
       }
+      return ranges;
     }
-    return ranges;
-  }
-  
+    
     if (type === 'thousands') {
       const ranges = [];
       const firstThousand = Math.floor((startPos - 1) / 1000) * 1000;
@@ -709,11 +717,11 @@ function OptionsMenu() {
       for (let thousand = firstThousand; thousand <= targetThousand; thousand += 1000) {
         const start = thousand + 1;
         const end = thousand + 1000;
-        const misses = sessionStats.missesByThousands[thousand] || 0;
+        const misses = sessionStats.missesByThousands?.[thousand] || 0;
         const reveals = sessionStats.revealsByThousands?.[thousand] || 0;
         
         ranges.push({ 
-          thousand: thousand, 
+          thousand, 
           start, 
           end, 
           misses, 
@@ -755,7 +763,7 @@ function OptionsMenu() {
           </div>
           <div style={styles.statCard}>
             <div style={styles.statValue}>{avgMissesPer100}</div>
-            <div style={styles.statLabel}>Avg Misses/100 digits</div>
+            <div style={styles.statLabel}>Misses per 100</div>
           </div>
         </div>
         
@@ -765,14 +773,16 @@ function OptionsMenu() {
             <div style={styles.progressLabel}>Current Hundred ({currentHundred+1}-{currentHundred+100})</div>
             <div style={styles.progressValue}>
               Time: {currentHundredTime}s | 
-              Misses: {sessionStats.missesByHundreds[currentHundred] || 0}
+              Misses: {sessionStats.missesByHundreds?.[currentHundred] || 0} |
+              Reveals: {sessionStats.revealsByHundreds?.[currentHundred] || 0}
             </div>
           </div>
           <div style={styles.progressSection}>
             <div style={styles.progressLabel}>Current Thousand ({currentThousand+1}-{currentThousand+1000})</div>
             <div style={styles.progressValue}>
               Time: {currentThousandTime}s | 
-              Misses: {sessionStats.missesByThousands[currentThousand] || 0}
+              Misses: {sessionStats.missesByThousands?.[currentThousand] || 0} |
+              Reveals: {sessionStats.revealsByThousands?.[currentThousand] || 0}
             </div>
           </div>
         </div>
