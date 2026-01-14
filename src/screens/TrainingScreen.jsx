@@ -11,7 +11,10 @@ export default function TrainingScreen({ config, onBack }) {
   const [digits, setDigits] = useState("");
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
-  const [state, setState] = useState(() => makeInitialState(config));
+  const [state, setState] = useState(() => ({
+  ...makeInitialState(config),
+  revealCount: 0, // Nuevo campo para contar reveals
+    }));
   const [flash, setFlash] = useState("none");
   const flashRef = useRef(null);
   const [bestAllTime, setBestAllTime] = useState(0);
@@ -392,6 +395,7 @@ const handleReveal = () => {
       revealText: revealText,
       // Solo sumar 3 misses si es la primera vez
       totalMisses: revealPunishment === 0 ? (s.totalMisses || 0) + 3 : s.totalMisses,
+      revealCount: (s.revealCount || 0) + 1, // ← CONTADOR DE REVEALS
       currentStreak: 0,
     };
     
@@ -822,30 +826,37 @@ function OptionsMenu() {
       </div>
 
       {/* Counters */}
-      <div 
-        style={styles.verticalCounters}
-        onClick={() => setShowCounters(!showCounters)}
-        title="Click to show/hide all counters"
-      >
-        <div style={styles.counterItem}>
-          <span style={styles.counterLabel}>Correct:</span>
-          <span style={styles.counterValue}>
-            {showCounters ? state.correctInRun : "—"}
-          </span>
-        </div>
-        <div style={styles.counterItem}>
-          <span style={styles.counterLabel}>Misses:</span>
-          <span style={styles.counterValue}>
-            {showCounters ? state.totalMisses : "—"}
-          </span>
-        </div>
-        <div style={styles.counterItem}>
-          <span style={styles.counterLabel}>Accuracy:</span>
-          <span style={styles.counterValue}>
-            {showCounters ? `${accuracyRatio}%` : "—"}
-          </span>
-        </div>
+<div 
+  style={styles.verticalCounters}
+  onClick={() => setShowCounters(!showCounters)}
+  title="Click to show/hide all counters"
+>
+  {showCounters ? (
+    <>
+      <div style={styles.counterItem}>
+        <span style={styles.counterLabel}>Correct:</span>
+        <span style={styles.counterValue}>{state.correctInRun}</span>
       </div>
+      <div style={styles.counterItem}>
+        <span style={styles.counterLabel}>Misses:</span>
+        <span style={styles.counterValue}>{state.totalMisses}</span>
+      </div>
+      <div style={styles.counterItem}>
+        <span style={styles.counterLabel}>Reveals:</span>
+        <span style={styles.counterValue}>{state.revealCount || 0}</span>
+      </div>
+      <div style={styles.counterItem}>
+        <span style={styles.counterLabel}>Accuracy:</span>
+        <span style={styles.counterValue}>{accuracyRatio}%</span>
+      </div>
+    </>
+  ) : (
+    <div style={styles.counterItem}>
+      <span style={styles.counterLabel}>Stats:</span>
+      <span style={styles.counterValue}>[tap]</span>
+    </div>
+  )}
+</div>
 
   {(showStats.streak || showStats.best || showStats.allTime) && (
     <div style={styles.streak}>
