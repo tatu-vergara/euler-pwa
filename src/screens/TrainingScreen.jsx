@@ -56,6 +56,8 @@ export default function TrainingScreen({ config, onBack }) {
   const [sessionStats, setSessionStats] = useState({
     missesByHundreds: {},
     missesByThousands: {},
+    revealsByHundreds: {},    
+    revealsByThousands: {},   
     timeByHundreds: {},
     timeByThousands: {},
     currentHundredStartTime: Date.now(),
@@ -231,7 +233,7 @@ export default function TrainingScreen({ config, onBack }) {
     const isHard = !!config.hardMode;
     const minStart = isHard ? (state.startIndex ?? 0) : 0;
 
-    const start = Math.max(minStart, state.index - 100);
+    const start = Math.max(minStart, state.index - 20);
     const end = state.index; // no incluye el actual
 
     // ✅ orden normal (antiguo → nuevo)
@@ -440,7 +442,7 @@ function handleAuto() {
     const next = autoFill(digits, s);
 
       // Actualizar estadísticas de sesión
-  updateSessionStats(s.index, true); // ← AGREGAR ESTA LÍNEA
+  updateSessionStats(s.index, true, true); // ← AGREGAR ESTA LÍNEA
     
     // Solo sumar 1 miss por usar Auto (no por dígitos saltados)
     const correctedState = {
@@ -481,7 +483,7 @@ function handleAuto() {
   });
 }
 
-  const updateSessionStats = (currentIndex, isMiss = false) => {
+  const updateSessionStats = (currentIndex, isMiss = false, isReveal = false) => {
     const currentHundred = Math.floor(currentIndex / 100) * 100;
     const currentThousand = Math.floor(currentIndex / 1000) * 1000;
     const now = Date.now();
@@ -496,6 +498,13 @@ function handleAuto() {
           (newStats.missesByThousands[currentThousand] || 0) + 1;
       }
       
+      if (isReveal) {
+        newStats.revealsByHundreds[currentHundred] = 
+          (newStats.revealsByHundreds[currentHundred] || 0) + 1;
+        newStats.revealsByThousands[currentThousand] = 
+          (newStats.revealsByThousands[currentThousand] || 0) + 1;
+      }
+
       if (currentHundred !== Math.floor((currentIndex - 1) / 100) * 100) {
         const timeSpent = Math.floor((now - prev.currentHundredStartTime) / 1000);
         newStats.timeByHundreds[currentHundred - 100] = timeSpent;
@@ -668,6 +677,55 @@ function OptionsMenu() {
   const currentThousandTime = sessionStats.timeByThousands[currentThousand] || 
     Math.floor((now - sessionStats.currentThousandStartTime) / 1000);
 
+  const generateCompleteRanges = (type) => {
+  const startPos = config.startDigit || 1;
+  const currentPos = state.index;
+  
+  if (type === 'hundreds') {
+    const ranges = [];
+    const firstHundred = Math.floor((startPos - 1) / 100) * 100;
+    const lastHundred = Math.floor((currentPos - 1) / 100) * 100;
+    
+    for (let hundred = firstHundred; hundred <= lastHundred; hundred += 100) {
+      const start = hundred + 1;
+      const end = hundred + 100;
+      const misses = sessionStats.missesByHundreds[hundred] || 0;
+      const reveals = sessionStats.revealsByHundreds[hundred] || 0;
+      
+      if (misses > 0 || reveals > 0 || hundred === lastHundred) {
+        ranges.push({ hundred, start, end, misses, reveals });
+      }
+    }
+    return ranges;
+  }
+  
+    if (type === 'thousands') {
+      const ranges = [];
+      const firstThousand = Math.floor((startPos - 1) / 1000) * 1000;
+      const lastThousand = Math.floor((currentPos - 1) / 1000) * 1000;
+      
+      const targetThousand = Math.max(firstThousand, lastThousand);
+      
+      for (let thousand = firstThousand; thousand <= targetThousand; thousand += 1000) {
+        const start = thousand + 1;
+        const end = thousand + 1000;
+        const misses = sessionStats.missesByThousands[thousand] || 0;
+        const reveals = sessionStats.revealsByThousands?.[thousand] || 0;
+        
+        ranges.push({ 
+          thousand: thousand, 
+          start, 
+          end, 
+          misses, 
+          reveals 
+        });
+      }
+      return ranges;
+    }
+    
+    return [];
+  };
+
   return (
     <div style={styles.modalOverlay} onClick={() => setShowSessionStats(false)}>
       <div style={styles.modalContent} onClick={(e) => e.stopPropagation()}>
@@ -721,49 +779,49 @@ function OptionsMenu() {
         
         {/* Detailed Tables */}
         <div style={styles.statsTables}>
-          {/* Misses by Hundreds */}
+          {/* Performance by Hundreds (con reveals y rangos COMPLETOS) */}
           <div style={styles.tableSection}>
-            <h4 style={styles.tableTitle}>Misses by Hundreds</h4>
-            {Object.keys(sessionStats.missesByHundreds).length > 0 ? (
+            <h4 style={styles.tableTitle}>Performance by Hundreds</h4>
+            {generateCompleteRanges('hundreds').length > 0 ? (
               <div style={styles.table}>
-                {Object.entries(sessionStats.missesByHundreds)
-                  .sort((a, b) => parseInt(a[0]) - parseInt(b[0]))
-                  .map(([hundred, misses]) => (
-                    <div key={hundred} style={styles.tableRow}>
-                      <span style={styles.tableCell}>
-                        {parseInt(hundred)+1}-{parseInt(hundred)+100}:
-                      </span>
-                      <span style={styles.tableCell}>
-                        {misses} miss{misses !== 1 ? 'es' : ''}
-                      </span>
-                    </div>
-                  ))}
+                {generateCompleteRanges('hundreds').map(({ hundred, start, end, misses, reveals }) => (
+                  <div key={hundred} style={styles.tableRow}>
+                    <span style={styles.tableCell}>
+                      {start}-{end}:
+                    </span>
+                    <span style={styles.tableCell}>
+                      {misses} miss{misses !== 1 ? 'es' : ''}
+                      {reveals > 0 && `, ${reveals} reveal${reveals !== 1 ? 's' : ''}`}
+                      {misses === 0 && reveals === 0 && '0 misses, 0 reveals'}
+                    </span>
+                  </div>
+                ))}
               </div>
             ) : (
-              <div style={styles.emptyTable}>No misses recorded yet</div>
+              <div style={styles.emptyTable}>No data recorded yet</div>
             )}
           </div>
           
-          {/* Misses by Thousands */}
+          {/* Performance by Thousands (con reveals y rangos COMPLETOS) */}
           <div style={styles.tableSection}>
-            <h4 style={styles.tableTitle}>Misses by Thousands</h4>
-            {Object.keys(sessionStats.missesByThousands).length > 0 ? (
+            <h4 style={styles.tableTitle}>Performance by Thousands</h4>
+            {generateCompleteRanges('thousands').length > 0 ? (
               <div style={styles.table}>
-                {Object.entries(sessionStats.missesByThousands)
-                  .sort((a, b) => parseInt(a[0]) - parseInt(b[0]))
-                  .map(([thousand, misses]) => (
-                    <div key={thousand} style={styles.tableRow}>
-                      <span style={styles.tableCell}>
-                        {parseInt(thousand)+1}-{parseInt(thousand)+1000}:
-                      </span>
-                      <span style={styles.tableCell}>
-                        {misses} miss{misses !== 1 ? 'es' : ''}
-                      </span>
-                    </div>
-                  ))}
+                {generateCompleteRanges('thousands').map(({ thousand, start, end, misses, reveals }) => (
+                  <div key={thousand} style={styles.tableRow}>
+                    <span style={styles.tableCell}>
+                      {start}-{end}:
+                    </span>
+                    <span style={styles.tableCell}>
+                      {misses} miss{misses !== 1 ? 'es' : ''}
+                      {reveals > 0 && `, ${reveals} reveal${reveals !== 1 ? 's' : ''}`}
+                      {misses === 0 && reveals === 0 && '0 misses, 0 reveals'}
+                    </span>
+                  </div>
+                ))}
               </div>
             ) : (
-              <div style={styles.emptyTable}>No misses recorded yet</div>
+              <div style={styles.emptyTable}>No data recorded yet</div>
             )}
           </div>
         </div>
