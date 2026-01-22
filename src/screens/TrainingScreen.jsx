@@ -34,8 +34,8 @@ export default function TrainingScreen({ config, onBack }) {
   });
   
   const [showOptions, setShowOptions] = useState(false);
-  const [lastPressTime, setLastPressTime] = useState(0);
-  const DEBOUNCE_TIME = 20;
+  const lastPressTimeRef = useRef(0);
+  const DEBOUNCE_TIME = 80; // recomendado (puedes dejar 80-150). 20 es demasiado bajo.
   
   const [lastPressedDigit, setLastPressedDigit] = useState(null);
   const [lastPressWasCorrect, setLastPressWasCorrect] = useState(null);
@@ -47,6 +47,9 @@ export default function TrainingScreen({ config, onBack }) {
   const stripRef = useRef(null);
   const userScrollingRef = useRef(false);
   const scrollTimeoutRef = useRef(null);
+
+  const lastActionRef = useRef({ key: "", t: 0 });
+  const ACTION_GUARD_MS = 350;
 
   const [sessionStartTime] = useState(Date.now());
   const [sessionStats, setSessionStats] = useState({
@@ -280,40 +283,48 @@ export default function TrainingScreen({ config, onBack }) {
     const now = Date.now();
     
     setSessionStats(prev => {
-      const newStats = {...prev};
-      
-      // Solo procesar si realmente hay algo que actualizar
+      const currentHundredPrev = Math.floor((currentIndex - 1) / 100) * 100;
+      const currentThousandPrev = Math.floor((currentIndex - 1) / 1000) * 1000;
+
+      const next = {
+        ...prev,
+        missesByHundreds: { ...prev.missesByHundreds },
+        missesByThousands: { ...prev.missesByThousands },
+        revealsByHundreds: { ...prev.revealsByHundreds },
+        revealsByThousands: { ...prev.revealsByThousands },
+        timeByHundreds: { ...prev.timeByHundreds },
+        timeByThousands: { ...prev.timeByThousands },
+      };
+
       if (isReveal) {
-        // 1 reveal por acción
-        newStats.revealsByHundreds[currentHundred] = 
-          (newStats.revealsByHundreds[currentHundred] || 0) + 1;
-        newStats.revealsByThousands[currentThousand] = 
-          (newStats.revealsByThousands[currentThousand] || 0) + 1;
-      }
-      
-      if (isMiss) {
-        const missCount = isReveal ? 3 : 1;
-        
-        newStats.missesByHundreds[currentHundred] = 
-          (newStats.missesByHundreds[currentHundred] || 0) + missCount;
-        newStats.missesByThousands[currentThousand] = 
-          (newStats.missesByThousands[currentThousand] || 0) + missCount;
+        next.revealsByHundreds[currentHundred] =
+          (next.revealsByHundreds[currentHundred] || 0) + 1;
+        next.revealsByThousands[currentThousand] =
+          (next.revealsByThousands[currentThousand] || 0) + 1;
       }
 
-      // Lógica de tiempos (mantenida igual)
-      if (currentHundred !== Math.floor((currentIndex - 1) / 100) * 100) {
+      if (isMiss) {
+        const missCount = isReveal ? 3 : 1;
+        next.missesByHundreds[currentHundred] =
+          (next.missesByHundreds[currentHundred] || 0) + missCount;
+        next.missesByThousands[currentThousand] =
+          (next.missesByThousands[currentThousand] || 0) + missCount;
+      }
+
+      // Tiempos: guarda el bloque anterior cuando cambias de bloque
+      if (currentHundred !== currentHundredPrev) {
         const timeSpent = Math.floor((now - prev.currentHundredStartTime) / 1000);
-        newStats.timeByHundreds[currentHundred - 100] = timeSpent;
-        newStats.currentHundredStartTime = now;
+        next.timeByHundreds[currentHundredPrev] = timeSpent;
+        next.currentHundredStartTime = now;
       }
-      
-      if (currentThousand !== Math.floor((currentIndex - 1) / 1000) * 1000) {
+
+      if (currentThousand !== currentThousandPrev) {
         const timeSpent = Math.floor((now - prev.currentThousandStartTime) / 1000);
-        newStats.timeByThousands[currentThousand - 1000] = timeSpent;
-        newStats.currentThousandStartTime = now;
+        next.timeByThousands[currentThousandPrev] = timeSpent;
+        next.currentThousandStartTime = now;
       }
-      
-      return newStats;
+
+      return next;
     });
   };
 
@@ -321,9 +332,12 @@ export default function TrainingScreen({ config, onBack }) {
     if (!digits) return;
 
     const now = Date.now();
-    if (now - lastPressTime < DEBOUNCE_TIME) return;
-    setLastPressTime(now);
+    if (now - lastPressTimeRef.current < DEBOUNCE_TIME) return;
+    lastPressTimeRef.current = now;
     
+    let shouldCountMiss = false;
+    let missIndex = 0;
+
     setState((s) => {
       const beforeIndex = s.index;
       const next = submitDigit(digits, s, d);
@@ -376,8 +390,7 @@ export default function TrainingScreen({ config, onBack }) {
       flashRef.current = setTimeout(() => setFlash("none"), 140);
       
       if (isUnderPunishment) {
-        const newPunishment = revealPunishment - 1;
-        setRevealPunishment(newPunishment);
+        setRevealPunishment(p => Math.max(0, p - 1));
         
         if (isCorrect) {
           return {
@@ -389,6 +402,10 @@ export default function TrainingScreen({ config, onBack }) {
       
       return next;
     });
+
+    if (shouldCountMiss) {
+      updateSessionStats(missIndex, true, false);
+    }
   };
 
   // CORRECCIÓN: handleReveal con llamada ÚNICA a updateSessionStats
@@ -396,11 +413,21 @@ export default function TrainingScreen({ config, onBack }) {
     if (config.hardMode || revealPunishment > 0) return;
     
     const now = Date.now();
-    if (now - lastPressTime < DEBOUNCE_TIME) return;
-    setLastPressTime(now);
-    
-    // Actualizar sessionStats UNA SOLA VEZ, fuera del setState
-    updateSessionStats(state.index, true, true);
+
+    // Debounce “real” (sin esperar re-render)
+    if (now - lastPressTimeRef.current < DEBOUNCE_TIME) return;
+    lastPressTimeRef.current = now;
+
+    // Guard anti-doble conteo por mismo índice
+    const actionKey = `reveal:${state.index}`;
+    if (lastActionRef.current.key === actionKey && (now - lastActionRef.current.t) < ACTION_GUARD_MS) {
+      return;
+    }
+    lastActionRef.current = { key: actionKey, t: now };
+
+// Actualizar sessionStats UNA SOLA VEZ
+updateSessionStats(state.index, true, true);
+
     
     setState((s) => {
       const nextThreeDigits = digits.slice(s.index, s.index + 3);
@@ -448,11 +475,18 @@ export default function TrainingScreen({ config, onBack }) {
     if (config.hardMode) return;
     
     const now = Date.now();
-    if (now - lastPressTime < DEBOUNCE_TIME) return;
-    setLastPressTime(now);
 
-    // Actualizar sessionStats UNA SOLA VEZ, fuera del setState
-    updateSessionStats(state.index, true, false);
+    if (now - lastPressTimeRef.current < DEBOUNCE_TIME) return;
+    lastPressTimeRef.current = now;
+
+    const actionKey = `auto:${state.index}`;
+    if (lastActionRef.current.key === actionKey && (now - lastActionRef.current.t) < ACTION_GUARD_MS) {
+      return;
+    }
+    lastActionRef.current = { key: actionKey, t: now };
+
+updateSessionStats(state.index, true, false);
+
     
     setState((s) => {
       const next = autoFill(digits, s);
@@ -664,6 +698,24 @@ export default function TrainingScreen({ config, onBack }) {
     const currentThousandTime = sessionStats.timeByThousands?.[currentThousand] || 
       Math.floor((now - (sessionStats.currentThousandStartTime || now)) / 1000);
 
+    const calcCompletedInRange = (rangeStart, rangeEnd) => {
+ 
+      const startPos = config.startDigit || 1;
+      const currentPos = state.index + 1;
+
+      const from = Math.max(rangeStart, startPos);
+      const to = Math.min(rangeEnd, currentPos);
+
+      return Math.max(0, to - from + 1);
+    };
+
+    const calcAccuracyPercent = (completed, misses) => {
+      const attempts = completed + misses;
+      if (attempts <= 0) return 100; // si no hay intentos, lo dejamos en 100
+      return Math.round((completed / attempts) * 100);
+    };
+
+
     const generateCompleteRanges = (type) => {
       const startPos = config.startDigit || 1;
       const currentPos = state.index;
@@ -680,13 +732,17 @@ export default function TrainingScreen({ config, onBack }) {
           const end = hundred + 100;
           const misses = sessionStats.missesByHundreds?.[hundred] || 0;
           const reveals = sessionStats.revealsByHundreds?.[hundred] || 0;
+          const completed = calcCompletedInRange(start, end);
+          const accuracy = calcAccuracyPercent(completed, misses);
+          
           
           ranges.push({ 
             hundred, 
             start, 
             end, 
             misses, 
-            reveals 
+            reveals,
+            accuracy,   // <- nuevo
           });
         }
         return ranges;
@@ -704,13 +760,16 @@ export default function TrainingScreen({ config, onBack }) {
           const end = thousand + 1000;
           const misses = sessionStats.missesByThousands?.[thousand] || 0;
           const reveals = sessionStats.revealsByThousands?.[thousand] || 0;
-          
+          const completed = calcCompletedInRange(start, end);
+          const accuracy = calcAccuracyPercent(completed, misses);
+
           ranges.push({ 
             thousand, 
             start, 
             end, 
             misses, 
-            reveals 
+            reveals,
+            accuracy,   // <- nuevo
           });
         }
         return ranges;
@@ -775,15 +834,20 @@ export default function TrainingScreen({ config, onBack }) {
               <h4 style={styles.tableTitle}>Performance by Hundreds</h4>
               {generateCompleteRanges('hundreds').length > 0 ? (
                 <div style={styles.table}>
-                  {generateCompleteRanges('hundreds').map(({ hundred, start, end, misses, reveals }) => (
+                  {generateCompleteRanges('hundreds').map(({ hundred, start, end, misses, reveals, accuracy }) => (
                     <div key={hundred} style={styles.tableRow}>
-                      <span style={styles.tableCell}>
+                      <span style={{ ...styles.tableCell, ...styles.tableColRange }}>
                         {start}-{end}:
                       </span>
-                      <span style={styles.tableCell}>
+
+                      <span style={{ ...styles.tableCell, ...styles.tableColDetails }}>
                         {misses} miss{misses !== 1 ? 'es' : ''}
                         {reveals > 0 && `, ${reveals} reveal${reveals !== 1 ? 's' : ''}`}
                         {misses === 0 && reveals === 0 && '0 misses, 0 reveals'}
+                      </span>
+
+                      <span style={{ ...styles.tableCell, ...styles.tableColPercent }}>
+                        {accuracy}%
                       </span>
                     </div>
                   ))}
@@ -797,15 +861,20 @@ export default function TrainingScreen({ config, onBack }) {
               <h4 style={styles.tableTitle}>Performance by Thousands</h4>
               {generateCompleteRanges('thousands').length > 0 ? (
                 <div style={styles.table}>
-                  {generateCompleteRanges('thousands').map(({ thousand, start, end, misses, reveals }) => (
+                  {generateCompleteRanges('thousands').map(({ thousand, start, end, misses, reveals, accuracy }) => (
                     <div key={thousand} style={styles.tableRow}>
-                      <span style={styles.tableCell}>
+                      <span style={{ ...styles.tableCell, ...styles.tableColRange }}>
                         {start}-{end}:
                       </span>
-                      <span style={styles.tableCell}>
+
+                      <span style={{ ...styles.tableCell, ...styles.tableColDetails }}>
                         {misses} miss{misses !== 1 ? 'es' : ''}
                         {reveals > 0 && `, ${reveals} reveal${reveals !== 1 ? 's' : ''}`}
                         {misses === 0 && reveals === 0 && '0 misses, 0 reveals'}
+                      </span>
+
+                      <span style={{ ...styles.tableCell, ...styles.tableColPercent }}>
+                        {accuracy}%
                       </span>
                     </div>
                   ))}
@@ -1347,13 +1416,30 @@ table: {
 
 tableRow: {
   display: 'flex',
-  justifyContent: 'space-between',
+  alignItems: 'center',
+  gap: 12,
   padding: '8px 0',
   borderBottom: '1px solid rgba(255,255,255,0.03)',
   fontSize: 14,
-  '&:last-child': {
-    borderBottom: 'none',
-  },
+},
+
+tableColRange: {
+  minWidth: 110,
+  flexShrink: 0,
+},
+
+tableColDetails: {
+  flex: 1,
+  minWidth: 0,
+  opacity: 0.95,
+},
+
+tableColPercent: {
+  minWidth: 56,
+  flexShrink: 0,
+  textAlign: 'right',
+  fontWeight: 700,
+  opacity: 0.95,
 },
 
 tableCell: {
