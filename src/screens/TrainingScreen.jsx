@@ -3,40 +3,69 @@ import {
   autoFill,
   loadEulerDigits,
   makeInitialState,
-  revealExpected,
+  revealExpected, // (si no lo usas, puedes quitarlo sin afectar lógica)
   submitDigit,
 } from "../engine/eulerEngine";
+
+/**
+ * NOTA:
+ * - Este archivo va SIN estilos, tal como pediste.
+ * - Mantén tu objeto `styles` EXACTAMENTE como lo tenías antes (sin cambios).
+ * - Todo lo funcional/estético del engranaje + menú + resets + modal se mantiene.
+ * - El cambio clave es: el conteo de misses del numpad ahora se calcula con `stateRef`
+ *   (snapshot estable) y se registra SIEMPRE bien en sessionStats.
+ */
 
 export default function TrainingScreen({ config, onBack }) {
   const [digits, setDigits] = useState("");
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
+
   const [state, setState] = useState(() => ({
     ...makeInitialState(config),
     revealCount: 0,
   }));
+
+  // --- refs para snapshots estables ---
+  const stateRef = useRef(state);
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
+
   const [flash, setFlash] = useState("none");
   const flashRef = useRef(null);
+
   const [bestAllTime, setBestAllTime] = useState(0);
+
+  // punishment state + ref (para no depender del render)
   const [revealPunishment, setRevealPunishment] = useState(0);
+  const revealPunishmentRef = useRef(0);
+  useEffect(() => {
+    revealPunishmentRef.current = revealPunishment;
+  }, [revealPunishment]);
+
+  // (lo dejo porque estaba en tu código; no lo usamos directo)
   const punishmentCounterRef = useRef(0);
+
   const currentCentury = useMemo(() => {
     const centuryNumber = Math.floor(state.index / 100) + 1;
     const startDigit = (centuryNumber - 1) * 100 + 1;
     const endDigit = centuryNumber * 100;
     return { centuryNumber, startDigit, endDigit };
   }, [state.index]);
-  
+
   const [showStats, setShowStats] = useState({
     streak: false,
     best: false,
     allTime: false,
   });
-  
+
   const [showOptions, setShowOptions] = useState(false);
+
+  // debounce estable (sin depender del re-render)
   const lastPressTimeRef = useRef(0);
-  const DEBOUNCE_TIME = 80; // recomendado (puedes dejar 80-150). 20 es demasiado bajo.
-  
+  const DEBOUNCE_TIME = 80;
+
   const [lastPressedDigit, setLastPressedDigit] = useState(null);
   const [lastPressWasCorrect, setLastPressWasCorrect] = useState(null);
   const keyFeedbackTimeoutRef = useRef(null);
@@ -48,10 +77,12 @@ export default function TrainingScreen({ config, onBack }) {
   const userScrollingRef = useRef(false);
   const scrollTimeoutRef = useRef(null);
 
+  // guard anti-doble conteo (reveal/auto)
   const lastActionRef = useRef({ key: "", t: 0 });
   const ACTION_GUARD_MS = 350;
 
   const [sessionStartTime] = useState(Date.now());
+
   const [sessionStats, setSessionStats] = useState({
     missesByHundreds: {},
     missesByThousands: {},
@@ -62,12 +93,13 @@ export default function TrainingScreen({ config, onBack }) {
     currentHundredStartTime: Date.now(),
     currentThousandStartTime: Date.now(),
   });
+
   const [showSessionStats, setShowSessionStats] = useState(false);
 
-  const SESSION_STORAGE_KEY = 'euler_training_session';
+  const SESSION_STORAGE_KEY = "euler_training_session";
   const [showCounters, setShowCounters] = useState(true);
 
-  // 1) Cuando entras a Training, carga dígitos y resetea state
+  // 1) Load digits + restore session / init
   useEffect(() => {
     let alive = true;
     setLoading(true);
@@ -77,24 +109,26 @@ export default function TrainingScreen({ config, onBack }) {
       .then((d) => {
         if (!alive) return;
         setDigits(d);
-        
+
         try {
           const saved = localStorage.getItem(SESSION_STORAGE_KEY);
           if (saved) {
             const sessionData = JSON.parse(saved);
-            if (sessionData.config.startDigit === config.startDigit) {
+            if (sessionData?.config?.startDigit === config.startDigit) {
               setState(sessionData.state);
-              setSeconds(sessionData.seconds);
-              setSessionStats(sessionData.sessionStats || {
-                missesByHundreds: {},
-                missesByThousands: {},
-                revealsByHundreds: {},
-                revealsByThousands: {},
-                timeByHundreds: {},
-                timeByThousands: {},
-                currentHundredStartTime: Date.now(),
-                currentThousandStartTime: Date.now(),
-              });
+              setSeconds(sessionData.seconds || 0);
+              setSessionStats(
+                sessionData.sessionStats || {
+                  missesByHundreds: {},
+                  missesByThousands: {},
+                  revealsByHundreds: {},
+                  revealsByThousands: {},
+                  timeByHundreds: {},
+                  timeByThousands: {},
+                  currentHundredStartTime: Date.now(),
+                  currentThousandStartTime: Date.now(),
+                }
+              );
               setLoading(false);
               return;
             }
@@ -102,13 +136,14 @@ export default function TrainingScreen({ config, onBack }) {
         } catch (e) {
           console.warn("Could not load saved session");
         }
-        
+
         setState(makeInitialState(config));
-        const saved = Number(localStorage.getItem("euler_best_streak") || 0);
-        setBestAllTime(saved);
+        const savedBest = Number(localStorage.getItem("euler_best_streak") || 0);
+        setBestAllTime(savedBest);
         setSeconds(0);
-        setLoading(false);
         setRevealPunishment(0);
+        revealPunishmentRef.current = 0;
+        setLoading(false);
       })
       .catch((e) => {
         if (!alive) return;
@@ -121,7 +156,7 @@ export default function TrainingScreen({ config, onBack }) {
     };
   }, [config.startDigit]);
 
-  // 2) Persistir best streak all-time
+  // 2) Persist all-time best
   useEffect(() => {
     if (state.bestStreak > bestAllTime) {
       setBestAllTime(state.bestStreak);
@@ -129,7 +164,7 @@ export default function TrainingScreen({ config, onBack }) {
     }
   }, [state.bestStreak, bestAllTime]);
 
-  // Timer start/stop según config.showTimer Y showSessionStats
+  // Timer start/stop según config.showTimer y modales
   useEffect(() => {
     if (!config.showTimer || showSessionStats || showOptions) {
       if (timerRef.current) {
@@ -138,7 +173,7 @@ export default function TrainingScreen({ config, onBack }) {
       }
       return;
     }
-    
+
     if (timerRef.current) return;
 
     timerRef.current = setInterval(() => {
@@ -183,15 +218,12 @@ export default function TrainingScreen({ config, onBack }) {
     const el = stripRef.current;
     el?.releasePointerCapture?.(e.pointerId);
 
-    if (scrollTimeoutRef.current) {
-      clearTimeout(scrollTimeoutRef.current);
-    }
+    if (scrollTimeoutRef.current) clearTimeout(scrollTimeoutRef.current);
     scrollTimeoutRef.current = setTimeout(() => {
       userScrollingRef.current = false;
     }, 1500);
   };
 
-  // Manejar scroll táctil y con rueda de mouse
   const handleStripScroll = () => {
     const el = stripRef.current;
     if (!el) return;
@@ -200,10 +232,7 @@ export default function TrainingScreen({ config, onBack }) {
 
     if (!isNearRightEnd) {
       userScrollingRef.current = true;
-
-      if (scrollTimeoutRef.current) {
-        clearTimeout(scrollTimeoutRef.current);
-      }
+      if (scrollTimeoutRef.current) clearTimeout(scrollTimeoutRef.current);
       scrollTimeoutRef.current = setTimeout(() => {
         userScrollingRef.current = false;
       }, 1500);
@@ -212,7 +241,7 @@ export default function TrainingScreen({ config, onBack }) {
     }
   };
 
-  // Calcula los dígitos anteriores (máx 20)
+  // strip digits (máx 20)
   const stripDigits = useMemo(() => {
     if (!digits) return [];
 
@@ -231,11 +260,10 @@ export default function TrainingScreen({ config, onBack }) {
     return Math.round((state.correctInRun / totalAttempts) * 100);
   }, [state.correctInRun, state.totalMisses]);
 
-  // Auto-scroll al final (derecha) cuando avanzas
+  // auto-scroll al final cuando avanzas
   useEffect(() => {
     const el = stripRef.current;
     if (!el) return;
-
     if (userScrollingRef.current) return;
 
     requestAnimationFrame(() => {
@@ -243,46 +271,60 @@ export default function TrainingScreen({ config, onBack }) {
     });
   }, [stripDigits.length]);
 
-  // Resetear userScrolling cuando se presiona un dígito
+  // reset userScrolling al avanzar
   useEffect(() => {
     userScrollingRef.current = false;
   }, [state.index]);
 
+  // limpiar texto reveal al terminar punishment
   useEffect(() => {
-    if (revealPunishment === 0 && state.revealText.includes("Next 3 digits")) {
-      setState(s => ({ ...s, revealText: "" }));
+    if (revealPunishment === 0 && state.revealText?.includes("Next 3 digits")) {
+      setState((s) => ({ ...s, revealText: "" }));
     }
   }, [revealPunishment, state.revealText]);
 
-  // Guardar sesión automáticamente
+  // autosave sesión
   useEffect(() => {
     if (loading || err || !digits) return;
-    
+
     const interval = setInterval(() => {
       try {
         const sessionData = {
-          state: state,
-          seconds: seconds,
-          sessionStats: sessionStats,
+          state,
+          seconds,
+          sessionStats,
           timestamp: Date.now(),
-          config: config,
+          config,
         };
         localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(sessionData));
       } catch (e) {
         console.warn("Could not save session");
       }
     }, 5000);
-    
+
     return () => clearInterval(interval);
   }, [loading, err, digits, state, seconds, sessionStats, config]);
 
-  // CORRECCIÓN CRÍTICA: updateSessionStats simplificado y llamado UNA VEZ
+  // --- helpers punishment (con ref) ---
+  const setPunishment = (val) => {
+    revealPunishmentRef.current = val;
+    setRevealPunishment(val);
+  };
+
+  const decPunishment = () => {
+    const next = Math.max(0, (revealPunishmentRef.current || 0) - 1);
+    revealPunishmentRef.current = next;
+    setRevealPunishment(next);
+    return next;
+  };
+
+  // --- updateSessionStats (sin mutar prev; consistente) ---
   const updateSessionStats = (currentIndex, isMiss = false, isReveal = false) => {
     const currentHundred = Math.floor(currentIndex / 100) * 100;
     const currentThousand = Math.floor(currentIndex / 1000) * 1000;
     const now = Date.now();
-    
-    setSessionStats(prev => {
+
+    setSessionStats((prev) => {
       const currentHundredPrev = Math.floor((currentIndex - 1) / 100) * 100;
       const currentThousandPrev = Math.floor((currentIndex - 1) / 1000) * 1000;
 
@@ -311,7 +353,7 @@ export default function TrainingScreen({ config, onBack }) {
           (next.missesByThousands[currentThousand] || 0) + missCount;
       }
 
-      // Tiempos: guarda el bloque anterior cuando cambias de bloque
+      // tiempos: guarda bloque anterior al cruzar
       if (currentHundred !== currentHundredPrev) {
         const timeSpent = Math.floor((now - prev.currentHundredStartTime) / 1000);
         next.timeByHundreds[currentHundredPrev] = timeSpent;
@@ -328,210 +370,181 @@ export default function TrainingScreen({ config, onBack }) {
     });
   };
 
+  // ✅ FIX CRÍTICO: pressDigit determinista (numpad misses ya no “se pierden”)
   const pressDigit = (d) => {
     if (!digits) return;
 
     const now = Date.now();
     if (now - lastPressTimeRef.current < DEBOUNCE_TIME) return;
     lastPressTimeRef.current = now;
-    
-    let shouldCountMiss = false;
-    let missIndex = 0;
 
-    setState((s) => {
-      const beforeIndex = s.index;
-      const next = submitDigit(digits, s, d);
+    const s = stateRef.current;
+    const beforeIndex = s.index;
 
-      const didAdvance = next.index !== beforeIndex;
-      const isCorrect = didAdvance;
-      
-      const isUnderPunishment = revealPunishment > 0;
-      
-      // Solo contar como miss en sessionStats si es incorrecto y NO está bajo castigo
-      if (!isCorrect && !isUnderPunishment) {
-        // Llamar updateSessionStats UNA VEZ, fuera del setState
-        setTimeout(() => {
-          updateSessionStats(s.index, true, false);
-        }, 0);
-      }
-      
-      setLastPressedDigit(d);
-      setLastPressWasCorrect(isCorrect);
-      
-      if (keyFeedbackTimeoutRef.current) {
-        clearTimeout(keyFeedbackTimeoutRef.current);
-      }
-      
-      if (isCorrect) {
-        keyFeedbackTimeoutRef.current = setTimeout(() => {
-          setLastPressedDigit(null);
-          setLastPressWasCorrect(null);
-        }, 25);
-      } else {
-        keyFeedbackTimeoutRef.current = setTimeout(() => {
-          setLastPressedDigit(null);
-          setLastPressWasCorrect(null);
-        }, 40);
-      }
-      
-      if (typeof window !== 'undefined' && 'vibrate' in navigator) {
-        try {
-          if (!isCorrect && !isUnderPunishment) {
-            navigator.vibrate(30);
-          }
-        } catch (e) {
-          console.log("Vibration not supported or blocked");
-        }
-      }
+    const next = submitDigit(digits, s, d);
+    const didAdvance = next.index !== beforeIndex;
+    const isCorrect = didAdvance;
 
-      setFlash(isCorrect ? "good" : "bad");
+    const isUnderPunishment = revealPunishmentRef.current > 0;
 
-      if (flashRef.current) clearTimeout(flashRef.current);
-      flashRef.current = setTimeout(() => setFlash("none"), 140);
-      
-      if (isUnderPunishment) {
-        setRevealPunishment(p => Math.max(0, p - 1));
-        
-        if (isCorrect) {
-          return {
-            ...next,
-            correctInRun: s.correctInRun,
-          };
-        }
-      }
-      
-      return next;
-    });
-
-    if (shouldCountMiss) {
-      updateSessionStats(missIndex, true, false);
+    // conteo miss del numpad (solo si NO hay punishment)
+    if (!isCorrect && !isUnderPunishment) {
+      updateSessionStats(beforeIndex, true, false);
     }
+
+    // feedback UI (igual)
+    setLastPressedDigit(d);
+    setLastPressWasCorrect(isCorrect);
+
+    if (keyFeedbackTimeoutRef.current) clearTimeout(keyFeedbackTimeoutRef.current);
+    keyFeedbackTimeoutRef.current = setTimeout(() => {
+      setLastPressedDigit(null);
+      setLastPressWasCorrect(null);
+    }, isCorrect ? 25 : 40);
+
+    if (typeof window !== "undefined" && "vibrate" in navigator) {
+      try {
+        if (!isCorrect && !isUnderPunishment) navigator.vibrate(30);
+      } catch (e) {}
+    }
+
+    setFlash(isCorrect ? "good" : "bad");
+    if (flashRef.current) clearTimeout(flashRef.current);
+    flashRef.current = setTimeout(() => setFlash("none"), 140);
+
+    if (isUnderPunishment) {
+      decPunishment();
+
+      // si acierta bajo castigo, NO suma correctInRun (tu regla original)
+      if (isCorrect) {
+        setState({
+          ...next,
+          correctInRun: s.correctInRun,
+        });
+        return;
+      }
+    }
+
+    setState(next);
   };
 
-  // CORRECCIÓN: handleReveal con llamada ÚNICA a updateSessionStats
+  // reveal (mantiene engranaje/flow original)
   const handleReveal = () => {
-    if (config.hardMode || revealPunishment > 0) return;
-    
-    const now = Date.now();
+    if (config.hardMode || revealPunishmentRef.current > 0) return;
 
-    // Debounce “real” (sin esperar re-render)
+    const now = Date.now();
     if (now - lastPressTimeRef.current < DEBOUNCE_TIME) return;
     lastPressTimeRef.current = now;
 
-    // Guard anti-doble conteo por mismo índice
-    const actionKey = `reveal:${state.index}`;
-    if (lastActionRef.current.key === actionKey && (now - lastActionRef.current.t) < ACTION_GUARD_MS) {
+    const s = stateRef.current;
+
+    const actionKey = `reveal:${s.index}`;
+    if (lastActionRef.current.key === actionKey && now - lastActionRef.current.t < ACTION_GUARD_MS) {
       return;
     }
     lastActionRef.current = { key: actionKey, t: now };
 
-// Actualizar sessionStats UNA SOLA VEZ
-updateSessionStats(state.index, true, true);
+    // 1 reveal + 3 misses en stats (tu regla)
+    updateSessionStats(s.index, true, true);
 
-    
-    setState((s) => {
-      const nextThreeDigits = digits.slice(s.index, s.index + 3);
-      const revealText = `Next 3 digits: ${nextThreeDigits.split('').join(' ')}`;
-      
-      setRevealPunishment(3);
-      
+    // set punishment de forma consistente con ref
+    setPunishment(3);
+
+    setState((prev) => {
+      const nextThreeDigits = digits.slice(prev.index, prev.index + 3);
+      const revealText = `Next 3 digits: ${nextThreeDigits.split("").join(" ")}`;
+
       const correctedState = {
-        ...s,
-        revealText: revealText,
-        totalMisses: (s.totalMisses || 0) + 3,
-        revealCount: (s.revealCount || 0) + 1,
+        ...prev,
+        revealText,
+        totalMisses: (prev.totalMisses || 0) + 3,
+        revealCount: (prev.revealCount || 0) + 1,
         currentStreak: 0,
       };
-      
+
       setLastPressedDigit("reveal");
       setLastPressWasCorrect(false);
-      
-      if (keyFeedbackTimeoutRef.current) {
-        clearTimeout(keyFeedbackTimeoutRef.current);
-      }
-      
+
+      if (keyFeedbackTimeoutRef.current) clearTimeout(keyFeedbackTimeoutRef.current);
       keyFeedbackTimeoutRef.current = setTimeout(() => {
         setLastPressedDigit(null);
         setLastPressWasCorrect(null);
       }, 40);
-      
-      if (typeof window !== 'undefined' && 'vibrate' in navigator) {
+
+      if (typeof window !== "undefined" && "vibrate" in navigator) {
         try {
           navigator.vibrate([30, 20, 30]);
-        } catch (e) {
-          console.log("Vibration not supported");
-        }
+        } catch (e) {}
       }
-      
+
       setFlash("bad");
       if (flashRef.current) clearTimeout(flashRef.current);
       flashRef.current = setTimeout(() => setFlash("none"), 140);
-      
+
       return correctedState;
     });
   };
 
   function handleAuto() {
     if (config.hardMode) return;
-    
-    const now = Date.now();
 
+    const now = Date.now();
     if (now - lastPressTimeRef.current < DEBOUNCE_TIME) return;
     lastPressTimeRef.current = now;
 
-    const actionKey = `auto:${state.index}`;
-    if (lastActionRef.current.key === actionKey && (now - lastActionRef.current.t) < ACTION_GUARD_MS) {
+    const s = stateRef.current;
+
+    const actionKey = `auto:${s.index}`;
+    if (lastActionRef.current.key === actionKey && now - lastActionRef.current.t < ACTION_GUARD_MS) {
       return;
     }
     lastActionRef.current = { key: actionKey, t: now };
 
-updateSessionStats(state.index, true, false);
+    // auto cuenta como 1 miss (stats)
+    updateSessionStats(s.index, true, false);
 
-    
-    setState((s) => {
-      const next = autoFill(digits, s);
-      
+    setState((prev) => {
+      const next = autoFill(digits, prev);
+
       const correctedState = {
         ...next,
-        correctInRun: s.correctInRun,
-        totalMisses: (s.totalMisses || 0) + 1,
+        correctInRun: prev.correctInRun,
+        totalMisses: (prev.totalMisses || 0) + 1,
         currentStreak: 0,
-        bestStreak: Math.max(s.bestStreak, s.currentStreak),
+        bestStreak: Math.max(prev.bestStreak, prev.currentStreak),
       };
-      
+
       setLastPressedDigit("auto");
       setLastPressWasCorrect(false);
-      
-      if (keyFeedbackTimeoutRef.current) {
-        clearTimeout(keyFeedbackTimeoutRef.current);
-      }
-      
+
+      if (keyFeedbackTimeoutRef.current) clearTimeout(keyFeedbackTimeoutRef.current);
       keyFeedbackTimeoutRef.current = setTimeout(() => {
         setLastPressedDigit(null);
         setLastPressWasCorrect(null);
       }, 40);
-      
-      if (typeof window !== 'undefined' && 'vibrate' in navigator) {
+
+      if (typeof window !== "undefined" && "vibrate" in navigator) {
         try {
           navigator.vibrate(30);
-        } catch (e) {
-          console.log("Vibration not supported");
-        }
+        } catch (e) {}
       }
-      
+
       setFlash("bad");
       if (flashRef.current) clearTimeout(flashRef.current);
       flashRef.current = setTimeout(() => setFlash("none"), 140);
-      
+
       return correctedState;
     });
   }
 
+  // --- UI states ---
   if (loading) {
     return (
       <div style={styles.container}>
         <div style={styles.topBar}>
-          <button style={styles.back} onClick={onBack}>Back</button>
+          <button style={styles.back} onClick={onBack}>
+            Back
+          </button>
           <div style={{ opacity: 0.7 }}>Loading…</div>
         </div>
       </div>
@@ -542,7 +555,9 @@ updateSessionStats(state.index, true, false);
     return (
       <div style={styles.container}>
         <div style={styles.topBar}>
-          <button style={styles.back} onClick={onBack}>Back</button>
+          <button style={styles.back} onClick={onBack}>
+            Back
+          </button>
           <div style={{ opacity: 0.7 }}>Error</div>
         </div>
         <div style={{ color: "#ff9a9a" }}>{err}</div>
@@ -559,41 +574,41 @@ updateSessionStats(state.index, true, false);
     return (
       <div style={styles.optionsMenu}>
         <div style={styles.optionsTitle}>Display & Reset Options</div>
-        
+
         <label style={styles.optionItem}>
           <input
             type="checkbox"
             checked={showStats.streak}
-            onChange={(e) => setShowStats(s => ({...s, streak: e.target.checked}))}
+            onChange={(e) => setShowStats((s) => ({ ...s, streak: e.target.checked }))}
             style={styles.checkbox}
           />
           <span>Show Current Streak</span>
         </label>
-        
+
         <label style={styles.optionItem}>
           <input
             type="checkbox"
             checked={showStats.best}
-            onChange={(e) => setShowStats(s => ({...s, best: e.target.checked}))}
+            onChange={(e) => setShowStats((s) => ({ ...s, best: e.target.checked }))}
             style={styles.checkbox}
           />
           <span>Show Best Streak</span>
         </label>
-        
+
         <label style={styles.optionItem}>
           <input
             type="checkbox"
             checked={showStats.allTime}
-            onChange={(e) => setShowStats(s => ({...s, allTime: e.target.checked}))}
+            onChange={(e) => setShowStats((s) => ({ ...s, allTime: e.target.checked }))}
             style={styles.checkbox}
           />
           <span>Show All-Time Best</span>
         </label>
-        
+
         <div style={styles.menuDivider} />
-        
+
         <div style={styles.actionButtons}>
-          <button 
+          <button
             style={styles.actionButton}
             onClick={() => {
               setShowSessionStats(true);
@@ -602,14 +617,15 @@ updateSessionStats(state.index, true, false);
           >
             📊 Session Stats
           </button>
-          
-          <button 
-            style={{...styles.actionButton, background: "rgba(255,100,100,0.2)"}}
+
+          <button
+            style={{ ...styles.actionButton, background: "rgba(255,100,100,0.2)" }}
             onClick={() => {
               if (window.confirm("Reset stats only? Your position will be kept.")) {
                 localStorage.removeItem("euler_best_streak");
                 setBestAllTime(0);
-                setState(s => ({
+
+                setState((s) => ({
                   ...s,
                   correctInRun: 0,
                   totalMisses: 0,
@@ -618,6 +634,7 @@ updateSessionStats(state.index, true, false);
                   revealText: "",
                   revealCount: 0,
                 }));
+
                 setSessionStats({
                   missesByHundreds: {},
                   missesByThousands: {},
@@ -628,25 +645,28 @@ updateSessionStats(state.index, true, false);
                   currentHundredStartTime: Date.now(),
                   currentThousandStartTime: Date.now(),
                 });
+
                 setSeconds(0);
-                setRevealPunishment(0);
+                setPunishment(0);
                 setShowOptions(false);
               }
             }}
           >
             🔄 Reset Stats
           </button>
-          
-          <button 
-            style={{...styles.actionButton, background: "rgba(255,50,50,0.3)"}}
+
+          <button
+            style={{ ...styles.actionButton, background: "rgba(255,50,50,0.3)" }}
             onClick={() => {
               if (window.confirm("FULL RESET: Restart from beginning? This cannot be undone.")) {
                 localStorage.removeItem("euler_best_streak");
                 localStorage.removeItem(SESSION_STORAGE_KEY);
+
                 setBestAllTime(0);
                 setState(makeInitialState(config));
                 setSeconds(0);
-                setRevealPunishment(0);
+                setPunishment(0);
+
                 setSessionStats({
                   missesByHundreds: {},
                   missesByThousands: {},
@@ -657,15 +677,16 @@ updateSessionStats(state.index, true, false);
                   currentHundredStartTime: Date.now(),
                   currentThousandStartTime: Date.now(),
                 });
+
                 setShowOptions(false);
               }
             }}
           >
             ⚠️ Full Restart
           </button>
-          
-          <button 
-            style={{...styles.actionButton, background: "rgba(255,255,255,0.1)"}}
+
+          <button
+            style={{ ...styles.actionButton, background: "rgba(255,255,255,0.1)" }}
             onClick={() => setShowOptions(false)}
           >
             Close
@@ -679,27 +700,25 @@ updateSessionStats(state.index, true, false);
     const startPosition = config.startDigit || 1;
     const digitsCompleted = Math.max(0, state.index - startPosition + 1);
     const totalTime = seconds;
-    
-    const digitsPerSecond = totalTime > 0 
-      ? (state.correctInRun / totalTime).toFixed(2)
-      : '0.00';
-    
-    const avgMissesPer100 = digitsCompleted > 0
-      ? ((state.totalMisses / digitsCompleted) * 100).toFixed(2)
-      : '0.00';
+
+    const digitsPerSecond = totalTime > 0 ? (state.correctInRun / totalTime).toFixed(2) : "0.00";
+
+    const avgMissesPer100 =
+      digitsCompleted > 0 ? ((state.totalMisses / digitsCompleted) * 100).toFixed(2) : "0.00";
 
     const now = Date.now();
     const currentHundred = Math.floor(state.index / 100) * 100;
     const currentThousand = Math.floor(state.index / 1000) * 1000;
-    
-    const currentHundredTime = sessionStats.timeByHundreds?.[currentHundred] || 
+
+    const currentHundredTime =
+      sessionStats.timeByHundreds?.[currentHundred] ||
       Math.floor((now - (sessionStats.currentHundredStartTime || now)) / 1000);
-    
-    const currentThousandTime = sessionStats.timeByThousands?.[currentThousand] || 
+
+    const currentThousandTime =
+      sessionStats.timeByThousands?.[currentThousand] ||
       Math.floor((now - (sessionStats.currentThousandStartTime || now)) / 1000);
 
     const calcCompletedInRange = (rangeStart, rangeEnd) => {
- 
       const startPos = config.startDigit || 1;
       const currentPos = state.index + 1;
 
@@ -711,22 +730,20 @@ updateSessionStats(state.index, true, false);
 
     const calcAccuracyPercent = (completed, misses) => {
       const attempts = completed + misses;
-      if (attempts <= 0) return 100; // si no hay intentos, lo dejamos en 100
+      if (attempts <= 0) return 100;
       return Math.round((completed / attempts) * 100);
     };
-
 
     const generateCompleteRanges = (type) => {
       const startPos = config.startDigit || 1;
       const currentPos = state.index;
-      
-      if (type === 'hundreds') {
+
+      if (type === "hundreds") {
         const ranges = [];
         const firstHundred = Math.floor((startPos - 1) / 100) * 100;
         const lastHundred = Math.floor((currentPos - 1) / 100) * 100;
-        
         const targetHundred = Math.max(firstHundred, lastHundred);
-        
+
         for (let hundred = firstHundred; hundred <= targetHundred; hundred += 100) {
           const start = hundred + 1;
           const end = hundred + 100;
@@ -734,27 +751,19 @@ updateSessionStats(state.index, true, false);
           const reveals = sessionStats.revealsByHundreds?.[hundred] || 0;
           const completed = calcCompletedInRange(start, end);
           const accuracy = calcAccuracyPercent(completed, misses);
-          
-          
-          ranges.push({ 
-            hundred, 
-            start, 
-            end, 
-            misses, 
-            reveals,
-            accuracy,   // <- nuevo
-          });
+
+          ranges.push({ hundred, start, end, misses, reveals, accuracy });
         }
+
         return ranges;
       }
-      
-      if (type === 'thousands') {
+
+      if (type === "thousands") {
         const ranges = [];
         const firstThousand = Math.floor((startPos - 1) / 1000) * 1000;
         const lastThousand = Math.floor((currentPos - 1) / 1000) * 1000;
-        
         const targetThousand = Math.max(firstThousand, lastThousand);
-        
+
         for (let thousand = firstThousand; thousand <= targetThousand; thousand += 1000) {
           const start = thousand + 1;
           const end = thousand + 1000;
@@ -763,18 +772,12 @@ updateSessionStats(state.index, true, false);
           const completed = calcCompletedInRange(start, end);
           const accuracy = calcAccuracyPercent(completed, misses);
 
-          ranges.push({ 
-            thousand, 
-            start, 
-            end, 
-            misses, 
-            reveals,
-            accuracy,   // <- nuevo
-          });
+          ranges.push({ thousand, start, end, misses, reveals, accuracy });
         }
+
         return ranges;
       }
-      
+
       return [];
     };
 
@@ -783,14 +786,11 @@ updateSessionStats(state.index, true, false);
         <div style={styles.modalContent} onClick={(e) => e.stopPropagation()}>
           <div style={styles.modalHeader}>
             <h3 style={{ margin: 0 }}>Training Session Details</h3>
-            <button 
-              style={styles.modalClose}
-              onClick={() => setShowSessionStats(false)}
-            >
+            <button style={styles.modalClose} onClick={() => setShowSessionStats(false)}>
               ×
             </button>
           </div>
-          
+
           <div style={styles.statsSummary}>
             <div style={styles.statCard}>
               <div style={styles.statValue}>{formatTime(totalTime)}</div>
@@ -809,46 +809,47 @@ updateSessionStats(state.index, true, false);
               <div style={styles.statLabel}>Misses per 100</div>
             </div>
           </div>
-          
+
           <div style={styles.currentProgress}>
             <div style={styles.progressSection}>
-              <div style={styles.progressLabel}>Current Hundred ({currentHundred+1}-{currentHundred+100})</div>
+              <div style={styles.progressLabel}>
+                Current Hundred ({currentHundred + 1}-{currentHundred + 100})
+              </div>
               <div style={styles.progressValue}>
-                Time: {currentHundredTime}s | 
-                Misses: {sessionStats.missesByHundreds?.[currentHundred] || 0} |
+                Time: {currentHundredTime}s | Misses: {sessionStats.missesByHundreds?.[currentHundred] || 0} |
                 Reveals: {sessionStats.revealsByHundreds?.[currentHundred] || 0}
               </div>
             </div>
+
             <div style={styles.progressSection}>
-              <div style={styles.progressLabel}>Current Thousand ({currentThousand+1}-{currentThousand+1000})</div>
+              <div style={styles.progressLabel}>
+                Current Thousand ({currentThousand + 1}-{currentThousand + 1000})
+              </div>
               <div style={styles.progressValue}>
-                Time: {currentThousandTime}s | 
-                Misses: {sessionStats.missesByThousands?.[currentThousand] || 0} |
+                Time: {currentThousandTime}s | Misses: {sessionStats.missesByThousands?.[currentThousand] || 0} |
                 Reveals: {sessionStats.revealsByThousands?.[currentThousand] || 0}
               </div>
             </div>
           </div>
-          
+
           <div style={styles.statsTables}>
             <div style={styles.tableSection}>
               <h4 style={styles.tableTitle}>Performance by Hundreds</h4>
-              {generateCompleteRanges('hundreds').length > 0 ? (
+              {generateCompleteRanges("hundreds").length > 0 ? (
                 <div style={styles.table}>
-                  {generateCompleteRanges('hundreds').map(({ hundred, start, end, misses, reveals, accuracy }) => (
+                  {generateCompleteRanges("hundreds").map(({ hundred, start, end, misses, reveals, accuracy }) => (
                     <div key={hundred} style={styles.tableRow}>
                       <span style={{ ...styles.tableCell, ...styles.tableColRange }}>
                         {start}-{end}:
                       </span>
 
                       <span style={{ ...styles.tableCell, ...styles.tableColDetails }}>
-                        {misses} miss{misses !== 1 ? 'es' : ''}
-                        {reveals > 0 && `, ${reveals} reveal${reveals !== 1 ? 's' : ''}`}
-                        {misses === 0 && reveals === 0 && '0 misses, 0 reveals'}
+                        {misses} miss{misses !== 1 ? "es" : ""}
+                        {reveals > 0 && `, ${reveals} reveal${reveals !== 1 ? "s" : ""}`}
+                        {misses === 0 && reveals === 0 && "0 misses, 0 reveals"}
                       </span>
 
-                      <span style={{ ...styles.tableCell, ...styles.tableColPercent }}>
-                        {accuracy}%
-                      </span>
+                      <span style={{ ...styles.tableCell, ...styles.tableColPercent }}>{accuracy}%</span>
                     </div>
                   ))}
                 </div>
@@ -856,28 +857,28 @@ updateSessionStats(state.index, true, false);
                 <div style={styles.emptyTable}>No data recorded yet</div>
               )}
             </div>
-            
+
             <div style={styles.tableSection}>
               <h4 style={styles.tableTitle}>Performance by Thousands</h4>
-              {generateCompleteRanges('thousands').length > 0 ? (
+              {generateCompleteRanges("thousands").length > 0 ? (
                 <div style={styles.table}>
-                  {generateCompleteRanges('thousands').map(({ thousand, start, end, misses, reveals, accuracy }) => (
-                    <div key={thousand} style={styles.tableRow}>
-                      <span style={{ ...styles.tableCell, ...styles.tableColRange }}>
-                        {start}-{end}:
-                      </span>
+                  {generateCompleteRanges("thousands").map(
+                    ({ thousand, start, end, misses, reveals, accuracy }) => (
+                      <div key={thousand} style={styles.tableRow}>
+                        <span style={{ ...styles.tableCell, ...styles.tableColRange }}>
+                          {start}-{end}:
+                        </span>
 
-                      <span style={{ ...styles.tableCell, ...styles.tableColDetails }}>
-                        {misses} miss{misses !== 1 ? 'es' : ''}
-                        {reveals > 0 && `, ${reveals} reveal${reveals !== 1 ? 's' : ''}`}
-                        {misses === 0 && reveals === 0 && '0 misses, 0 reveals'}
-                      </span>
+                        <span style={{ ...styles.tableCell, ...styles.tableColDetails }}>
+                          {misses} miss{misses !== 1 ? "es" : ""}
+                          {reveals > 0 && `, ${reveals} reveal${reveals !== 1 ? "s" : ""}`}
+                          {misses === 0 && reveals === 0 && "0 misses, 0 reveals"}
+                        </span>
 
-                      <span style={{ ...styles.tableCell, ...styles.tableColPercent }}>
-                        {accuracy}%
-                      </span>
-                    </div>
-                  ))}
+                        <span style={{ ...styles.tableCell, ...styles.tableColPercent }}>{accuracy}%</span>
+                      </div>
+                    )
+                  )}
                 </div>
               ) : (
                 <div style={styles.emptyTable}>No data recorded yet</div>
@@ -892,20 +893,20 @@ updateSessionStats(state.index, true, false);
   return (
     <div style={styles.container}>
       <div style={styles.topBar}>
-        <button style={styles.back} onClick={onBack}>Back</button>
+        <button style={styles.back} onClick={onBack}>
+          Back
+        </button>
         <div style={{ opacity: 0.85 }}>Decimal {currentIndexHuman}</div>
-        <button 
-          style={styles.optionsButton}
-          onClick={() => setShowOptions(!showOptions)}
-        >
+        <button style={styles.optionsButton} onClick={() => setShowOptions(!showOptions)}>
           ⚙️
         </button>
       </div>
+
       {showOptions && <OptionsMenu />}
       {showSessionStats && <SessionStatsModal />}
 
       <div style={styles.displayStripWrap}>
-        <div 
+        <div
           ref={stripRef}
           style={styles.displayStrip}
           className="hide-scrollbar"
@@ -925,18 +926,18 @@ updateSessionStats(state.index, true, false);
           >
             {blankChar}
           </div>
-          
+
           {[...stripDigits].reverse().map((x, i) => (
-            <div key={i} style={styles.stripCell}>{x}</div>
+            <div key={i} style={styles.stripCell}>
+              {x}
+            </div>
           ))}
         </div>
       </div>
 
-      <div style={styles.timer}>
-        {config.showTimer ? formatTime(seconds) : ""}
-      </div>
+      <div style={styles.timer}>{config.showTimer ? formatTime(seconds) : ""}</div>
 
-      <div 
+      <div
         style={styles.verticalCounters}
         onClick={() => setShowCounters(!showCounters)}
         title="Click to show/hide all counters"
@@ -990,18 +991,18 @@ updateSessionStats(state.index, true, false);
       )}
 
       <div style={styles.keypad}>
-        {["1","2","3","4","5","6","7","8","9","","0",""].map((n, i) =>
+        {["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", ""].map((n, i) =>
           n ? (
-            <button 
-              key={i} 
+            <button
+              key={i}
               style={{
                 ...styles.key,
-                ...(lastPressedDigit === n ? (
-                  lastPressWasCorrect 
+                ...(lastPressedDigit === n
+                  ? lastPressWasCorrect
                     ? styles.keyGood
                     : styles.keyBad
-                ) : {})
-              }} 
+                  : {}),
+              }}
               onClick={() => pressDigit(n)}
             >
               {n}
@@ -1020,6 +1021,7 @@ function formatTime(sec) {
   const s = sec % 60;
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
+
 
 const styles = {
   container: {
