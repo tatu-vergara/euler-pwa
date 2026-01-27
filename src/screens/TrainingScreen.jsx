@@ -388,7 +388,7 @@ export default function TrainingScreen({ config, onBack }) {
     const isUnderPunishment = revealPunishmentRef.current > 0;
 
     // conteo miss del numpad (solo si NO hay punishment)
-    if (!isCorrect && !isUnderPunishment) {
+    if (!isCorrect) {
       updateSessionStats(beforeIndex, true, false);
     }
 
@@ -703,8 +703,11 @@ export default function TrainingScreen({ config, onBack }) {
 
     const digitsPerSecond = totalTime > 0 ? (state.correctInRun / totalTime).toFixed(2) : "0.00";
 
-    const avgMissesPer100 =
-      digitsCompleted > 0 ? ((state.totalMisses / digitsCompleted) * 100).toFixed(2) : "0.00";
+    const totalAttempts = state.correctInRun + state.totalMisses;
+
+    const avgMissesPer100 = totalAttempts > 0
+      ? ((state.totalMisses / totalAttempts) * 100).toFixed(2)
+      : "0.00";
 
     const now = Date.now();
     const currentHundred = Math.floor(state.index / 100) * 100;
