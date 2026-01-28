@@ -88,6 +88,8 @@ export default function TrainingScreen({ config, onBack }) {
     missesByThousands: {},
     revealsByHundreds: {},
     revealsByThousands: {},
+    correctByHundreds: {},
+    correctByThousands: {},
     timeByHundreds: {},
     timeByThousands: {},
     currentHundredStartTime: Date.now(),
@@ -123,6 +125,8 @@ export default function TrainingScreen({ config, onBack }) {
                   missesByThousands: {},
                   revealsByHundreds: {},
                   revealsByThousands: {},
+                  correctByHundreds: {},
+                  correctByThousands: {},
                   timeByHundreds: {},
                   timeByThousands: {},
                   currentHundredStartTime: Date.now(),
@@ -319,12 +323,12 @@ export default function TrainingScreen({ config, onBack }) {
   };
 
   // --- updateSessionStats (sin mutar prev; consistente) ---
-  const updateSessionStats = (currentIndex, isMiss = false, isReveal = false) => {
+  const updateSessionStats = (currentIndex, { miss = 0, reveal = 0, correct = 0 } = {}) => {
     const currentHundred = Math.floor(currentIndex / 100) * 100;
     const currentThousand = Math.floor(currentIndex / 1000) * 1000;
     const now = Date.now();
 
-    setSessionStats((prev) => {
+    setSessionStats(prev => {
       const currentHundredPrev = Math.floor((currentIndex - 1) / 100) * 100;
       const currentThousandPrev = Math.floor((currentIndex - 1) / 1000) * 1000;
 
@@ -334,32 +338,32 @@ export default function TrainingScreen({ config, onBack }) {
         missesByThousands: { ...prev.missesByThousands },
         revealsByHundreds: { ...prev.revealsByHundreds },
         revealsByThousands: { ...prev.revealsByThousands },
+        correctByHundreds: { ...(prev.correctByHundreds || {}) },
+        correctByThousands: { ...(prev.correctByThousands || {}) },
         timeByHundreds: { ...prev.timeByHundreds },
         timeByThousands: { ...prev.timeByThousands },
       };
 
-      if (isReveal) {
-        next.revealsByHundreds[currentHundred] =
-          (next.revealsByHundreds[currentHundred] || 0) + 1;
-        next.revealsByThousands[currentThousand] =
-          (next.revealsByThousands[currentThousand] || 0) + 1;
+      if (reveal) {
+        next.revealsByHundreds[currentHundred] = (next.revealsByHundreds[currentHundred] || 0) + reveal;
+        next.revealsByThousands[currentThousand] = (next.revealsByThousands[currentThousand] || 0) + reveal;
       }
 
-      if (isMiss) {
-        const missCount = isReveal ? 3 : 1;
-        next.missesByHundreds[currentHundred] =
-          (next.missesByHundreds[currentHundred] || 0) + missCount;
-        next.missesByThousands[currentThousand] =
-          (next.missesByThousands[currentThousand] || 0) + missCount;
+      if (miss) {
+        next.missesByHundreds[currentHundred] = (next.missesByHundreds[currentHundred] || 0) + miss;
+        next.missesByThousands[currentThousand] = (next.missesByThousands[currentThousand] || 0) + miss;
       }
 
-      // tiempos: guarda bloque anterior al cruzar
+      if (correct) {
+        next.correctByHundreds[currentHundred] = (next.correctByHundreds[currentHundred] || 0) + correct;
+        next.correctByThousands[currentThousand] = (next.correctByThousands[currentThousand] || 0) + correct;
+      }
+
       if (currentHundred !== currentHundredPrev) {
         const timeSpent = Math.floor((now - prev.currentHundredStartTime) / 1000);
         next.timeByHundreds[currentHundredPrev] = timeSpent;
         next.currentHundredStartTime = now;
       }
-
       if (currentThousand !== currentThousandPrev) {
         const timeSpent = Math.floor((now - prev.currentThousandStartTime) / 1000);
         next.timeByThousands[currentThousandPrev] = timeSpent;
@@ -369,6 +373,7 @@ export default function TrainingScreen({ config, onBack }) {
       return next;
     });
   };
+
 
   // ✅ FIX CRÍTICO: pressDigit determinista (numpad misses ya no “se pierden”)
   const pressDigit = (d) => {
@@ -387,9 +392,15 @@ export default function TrainingScreen({ config, onBack }) {
 
     const isUnderPunishment = revealPunishmentRef.current > 0;
 
-    // conteo miss del numpad (solo si NO hay punishment)
-    if (!isCorrect) {
-      updateSessionStats(beforeIndex, true, false);
+    // ✅ 1) Registrar stats por rango (MISSES y CORRECT) usando beforeIndex
+    if (isCorrect) {
+      // solo sumamos "correct" si NO está bajo castigo (para calzar con correctInRun)
+      if (!isUnderPunishment) {
+        updateSessionStats(beforeIndex, { correct: 1 });
+      }
+    } else {
+      // miss siempre se cuenta (incluye fallos después del reveal)
+      updateSessionStats(beforeIndex, { miss: 1 });
     }
 
     // feedback UI (igual)
@@ -404,6 +415,7 @@ export default function TrainingScreen({ config, onBack }) {
 
     if (typeof window !== "undefined" && "vibrate" in navigator) {
       try {
+        // vibra solo si falla y NO está bajo castigo (como ya lo tenías)
         if (!isCorrect && !isUnderPunishment) navigator.vibrate(30);
       } catch (e) {}
     }
@@ -413,7 +425,7 @@ export default function TrainingScreen({ config, onBack }) {
     flashRef.current = setTimeout(() => setFlash("none"), 140);
 
     if (isUnderPunishment) {
-      decPunishment();
+      const remaining = decPunishment();
 
       // si acierta bajo castigo, NO suma correctInRun (tu regla original)
       if (isCorrect) {
@@ -427,6 +439,7 @@ export default function TrainingScreen({ config, onBack }) {
 
     setState(next);
   };
+
 
   // reveal (mantiene engranaje/flow original)
   const handleReveal = () => {
@@ -445,7 +458,7 @@ export default function TrainingScreen({ config, onBack }) {
     lastActionRef.current = { key: actionKey, t: now };
 
     // 1 reveal + 3 misses en stats (tu regla)
-    updateSessionStats(s.index, true, true);
+    updateSessionStats(stateRef.current.index, { reveal: 1, miss: 3 });
 
     // set punishment de forma consistente con ref
     setPunishment(3);
@@ -501,7 +514,7 @@ export default function TrainingScreen({ config, onBack }) {
     lastActionRef.current = { key: actionKey, t: now };
 
     // auto cuenta como 1 miss (stats)
-    updateSessionStats(s.index, true, false);
+    updateSessionStats(stateRef.current.index, { miss: 1 });
 
     setState((prev) => {
       const next = autoFill(digits, prev);
@@ -640,6 +653,8 @@ export default function TrainingScreen({ config, onBack }) {
                   missesByThousands: {},
                   revealsByHundreds: {},
                   revealsByThousands: {},
+                  correctByHundreds: {},    
+                  correctByThousands: {},
                   timeByHundreds: {},
                   timeByThousands: {},
                   currentHundredStartTime: Date.now(),
@@ -672,6 +687,8 @@ export default function TrainingScreen({ config, onBack }) {
                   missesByThousands: {},
                   revealsByHundreds: {},
                   revealsByThousands: {},
+                  correctByHundreds: {},
+                  correctByThousands: {},
                   timeByHundreds: {},
                   timeByThousands: {},
                   currentHundredStartTime: Date.now(),
@@ -752,8 +769,8 @@ export default function TrainingScreen({ config, onBack }) {
           const end = hundred + 100;
           const misses = sessionStats.missesByHundreds?.[hundred] || 0;
           const reveals = sessionStats.revealsByHundreds?.[hundred] || 0;
-          const completed = calcCompletedInRange(start, end);
-          const accuracy = calcAccuracyPercent(completed, misses);
+          const correct = sessionStats.correctByHundreds?.[hundred] || 0;
+          const accuracy = calcAccuracyPercent(correct, misses);
 
           ranges.push({ hundred, start, end, misses, reveals, accuracy });
         }
@@ -772,8 +789,8 @@ export default function TrainingScreen({ config, onBack }) {
           const end = thousand + 1000;
           const misses = sessionStats.missesByThousands?.[thousand] || 0;
           const reveals = sessionStats.revealsByThousands?.[thousand] || 0;
-          const completed = calcCompletedInRange(start, end);
-          const accuracy = calcAccuracyPercent(completed, misses);
+          const correct = sessionStats.correctByThousands?.[thousand] || 0;
+          const accuracy = calcAccuracyPercent(correct, misses);
 
           ranges.push({ thousand, start, end, misses, reveals, accuracy });
         }
