@@ -101,6 +101,9 @@ export default function TrainingScreen({ config, onBack }) {
   const SESSION_STORAGE_KEY = "euler_training_session";
   const [showCounters, setShowCounters] = useState(true);
 
+  const [pressedKey, setPressedKey] = useState(null);
+  const pressedKeyTimeoutRef = useRef(null);
+
   // 1) Load digits + restore session / init
   useEffect(() => {
     let alive = true;
@@ -1013,20 +1016,34 @@ export default function TrainingScreen({ config, onBack }) {
       <div style={styles.keypad}>
         {["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", ""].map((n, i) =>
           n ? (
-            <button
-              key={i}
-              style={{
-                ...styles.key,
-                ...(lastPressedDigit === n
-                  ? lastPressWasCorrect
-                    ? styles.keyGood
-                    : styles.keyBad
-                  : {}),
-              }}
-              onClick={() => pressDigit(n)}
-            >
-              {n}
-            </button>
+        <button
+          key={i}
+          style={{
+            ...styles.key,
+            ...(pressedKey === n ? styles.keyPressed : {}),
+            ...(lastPressedDigit === n
+              ? (lastPressWasCorrect ? styles.keyGood : styles.keyBad)
+              : {}),
+          }}
+          onPointerDown={(e) => {
+            e.preventDefault();
+
+            // A) feedback inmediato
+            setPressedKey(n);
+            if (pressedKeyTimeoutRef.current) clearTimeout(pressedKeyTimeoutRef.current);
+            pressedKeyTimeoutRef.current = setTimeout(() => setPressedKey(null), 45); // 1–3 frames “humanos”
+
+            // haptic sutil opcional (muy corto)
+            try { navigator.vibrate?.(10); } catch {}
+          }}
+          onPointerUp={(e) => {
+            e.preventDefault();
+            pressDigit(n); // B) lógica del juego
+          }}
+        >
+          {n}
+        </button>
+
           ) : (
             <div key={i} />
           )
@@ -1196,9 +1213,9 @@ displayStrip: {
 },
 
   keyBad: {
-    background: "rgba(255, 80, 80, 0.5)",  // MÁS FUERTE para errores
-    borderColor: "rgba(255, 80, 80, 1)",
-    boxShadow: "0 0 20px rgba(255, 80, 80, 0.7)", // Más brillante
+    background: "rgba(255, 80, 80, 0.25)",  // MÁS FUERTE para errores
+    borderColor: "rgba(255, 62, 62, 0.17)",
+    boxShadow: "0 0 20px rgba(253, 171, 171, 0.83)", // Más brillante
   },
 
   // Agrega estos estilos:
@@ -1543,6 +1560,9 @@ counterValue: {
   minWidth: 40,
 },
 
-
+keyPressed: {
+  background: "rgba(255,255,255,0.14)",
+  borderColor: "rgba(255,255,255,0.28)",
+}
 
 };
