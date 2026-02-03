@@ -44,7 +44,7 @@ export default function TrainingScreen({ config, onBack }) {
     revealPunishmentRef.current = revealPunishment;
   }, [revealPunishment]);
 
-  // (lo dejo porque estaba en tu código; no lo usamos directo)
+  //
   const punishmentCounterRef = useRef(0);
 
   const currentCentury = useMemo(() => {
@@ -80,6 +80,98 @@ export default function TrainingScreen({ config, onBack }) {
   // guard anti-doble conteo (reveal/auto)
   const lastActionRef = useRef({ key: "", t: 0 });
   const ACTION_GUARD_MS = 350;
+
+  // const NUMPAD_POS_KEY = "euler_numpad_y";
+
+  const keypadWrapRef = useRef(null);
+
+  const keypadDragRef = useRef({
+    active: false,
+    startY: 0,
+    startOffset: 0,
+  });
+
+  const [keypadYOffset, setKeypadYOffset] = useState(0);
+  const [keypadHeight, setKeypadHeight] = useState(0);
+
+  // // posición Y (en px, relativo al bottom)
+  // const [numpadY, setNumpadY] = useState(() => {
+  //   const saved = Number(localStorage.getItem(NUMPAD_POS_KEY));
+  //   return Number.isFinite(saved) ? saved : 0; // 0 = default
+  // });
+
+  // const numpadDragRef = useRef({
+  //   active: false,
+  //   startY: 0,
+  //   startOffset: 0,
+  // });
+
+  // const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+
+  // const onNumpadPointerDown = (e) => {
+  //   // solo botón primario
+  //   if (e.button !== 0) return;
+
+  //   numpadDragRef.current.active = true;
+  //   numpadDragRef.current.startY = e.clientY;
+  //   numpadDragRef.current.startOffset = numpadY;
+
+  //   e.currentTarget.setPointerCapture?.(e.pointerId);
+  // };
+
+  // const onNumpadPointerMove = (e) => {
+  //   if (!numpadDragRef.current.active) return;
+
+  //   const dy = e.clientY - numpadDragRef.current.startY;
+  //   // dy positivo = arrastras hacia abajo -> baja panel (aumenta offset)
+  //   const next = numpadDragRef.current.startOffset + dy;
+
+  //   // límites: evita que se salga de pantalla
+  //   // Ajusta estos valores según tu layout
+  //   const MIN = -260;  // subir máximo
+  //   const MAX = 260;   // bajar máximo
+
+  //   setNumpadY(clamp(next, MIN, MAX));
+  // };
+
+  // const onNumpadPointerUp = (e) => {
+  //   numpadDragRef.current.active = false;
+  //   e.currentTarget.releasePointerCapture?.(e.pointerId);
+  // };
+
+  const onKeypadDragStart = (e) => {
+    // permite touch + mouse
+    // si es mouse, solo botón principal; si es touch, no aplica
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+
+    e.preventDefault();
+
+    keypadDragRef.current.active = true;
+    keypadDragRef.current.startY = e.clientY;
+    keypadDragRef.current.startOffset = keypadYOffset;
+
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  };
+
+  const onKeypadDragMove = (e) => {
+    if (!keypadDragRef.current.active) return;
+
+    e.preventDefault();
+
+    const dy = e.clientY - keypadDragRef.current.startY;
+
+    const MIN = -260; // subir
+    const MAX = 260;  // bajar
+
+    const next = keypadDragRef.current.startOffset + dy;
+    setKeypadYOffset(Math.max(MIN, Math.min(MAX, next)));
+  };
+
+  const onKeypadDragEnd = (e) => {
+    keypadDragRef.current.active = false;
+    e.currentTarget.releasePointerCapture?.(e.pointerId);
+  };
+
 
   const [sessionStartTime] = useState(Date.now());
 
@@ -290,6 +382,23 @@ export default function TrainingScreen({ config, onBack }) {
     }
   }, [revealPunishment, state.revealText]);
 
+  useEffect(() => {
+  const el = keypadWrapRef.current;
+  if (!el) return;
+
+  const measure = () => setKeypadHeight(el.getBoundingClientRect().height);
+  measure();
+
+  const ro = new ResizeObserver(measure);
+  ro.observe(el);
+
+  return () => ro.disconnect();
+}, []);
+
+  // useEffect(() => {
+  //   localStorage.setItem(NUMPAD_POS_KEY, String(numpadY));
+  // }, [numpadY]);
+
   // autosave sesión
   useEffect(() => {
     if (loading || err || !digits) return;
@@ -414,7 +523,7 @@ export default function TrainingScreen({ config, onBack }) {
     keyFeedbackTimeoutRef.current = setTimeout(() => {
       setLastPressedDigit(null);
       setLastPressWasCorrect(null);
-    }, isCorrect ? 25 : 40);
+    }, isCorrect ? 80 : 80);
 
     if (typeof window !== "undefined" && "vibrate" in navigator) {
       try {
@@ -425,7 +534,7 @@ export default function TrainingScreen({ config, onBack }) {
 
     setFlash(isCorrect ? "good" : "bad");
     if (flashRef.current) clearTimeout(flashRef.current);
-    flashRef.current = setTimeout(() => setFlash("none"), 140);
+    flashRef.current = setTimeout(() => setFlash("none"), isCorrect ? 45 : 75);
 
     if (isUnderPunishment) {
       const remaining = decPunishment();
@@ -1013,41 +1122,121 @@ export default function TrainingScreen({ config, onBack }) {
         </div>
       )}
 
-      <div style={styles.keypad}>
-        {["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", ""].map((n, i) =>
-          n ? (
-        <button
-          key={i}
+      {/* Spacer: reserva el alto del keypad para que NO se superponga */}
+      <div style={{ height: keypadHeight }} />
+
+      {/* Wrapper movible: ENVUELVE al keypad (no cambia estilos internos) */}
+      <div
+        ref={keypadWrapRef}
+        onPointerDown={(e) => {
+          // evita drag si el pointerDown fue en un botón
+          if (e.target?.tagName === "BUTTON") return;
+
+          keypadDragRef.current.active = true;
+          keypadDragRef.current.startY = e.clientY;
+          keypadDragRef.current.startOffset = keypadYOffset;
+
+          e.currentTarget.setPointerCapture?.(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          if (!keypadDragRef.current.active) return;
+
+          const dy = e.clientY - keypadDragRef.current.startY;
+
+          // límites: por defecto solo subir (negativo) y volver a 0
+          const minY = -Math.max(0, keypadHeight - 10);
+          const maxY = 0;
+
+          const next = Math.min(maxY, Math.max(minY, keypadDragRef.current.startOffset + dy));
+          setKeypadYOffset(next);
+        }}
+        onPointerUp={(e) => {
+          keypadDragRef.current.active = false;
+          e.currentTarget.releasePointerCapture?.(e.pointerId);
+        }}
+        onPointerCancel={(e) => {
+          keypadDragRef.current.active = false;
+          e.currentTarget.releasePointerCapture?.(e.pointerId);
+        }}
+        style={{
+          transform: `translateY(${keypadYOffset}px)`,
+          touchAction: "none",
+        }}
+      >
+        <div
           style={{
-            ...styles.key,
-            ...(pressedKey === n ? styles.keyPressed : {}),
-            ...(lastPressedDigit === n
-              ? (lastPressWasCorrect ? styles.keyGood : styles.keyBad)
-              : {}),
-          }}
-          onPointerDown={(e) => {
-            e.preventDefault();
-
-            // A) feedback inmediato
-            setPressedKey(n);
-            if (pressedKeyTimeoutRef.current) clearTimeout(pressedKeyTimeoutRef.current);
-            pressedKeyTimeoutRef.current = setTimeout(() => setPressedKey(null), 45); // 1–3 frames “humanos”
-
-            // haptic sutil opcional (muy corto)
-            try { navigator.vibrate?.(10); } catch {}
-          }}
-          onPointerUp={(e) => {
-            e.preventDefault();
-            pressDigit(n); // B) lógica del juego
+            ...styles.keypad,
+            transform: `translateY(${keypadYOffset}px)`,
           }}
         >
-          {n}
-        </button>
+          {/* HANDLE INVISIBLE para arrastrar (no cambia estética) */}
+          <div
+            onPointerDown={onKeypadDragStart}
+            onPointerMove={onKeypadDragMove}
+            onPointerUp={onKeypadDragEnd}
+            onPointerCancel={onKeypadDragEnd}
+            style={{
+              height: 16,
+              gridColumn: "1 / -1",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              touchAction: "none",
+              cursor: "grab",
+              background: "transparent",
+            }}
+            title="Drag"
+          >
+            <div
+              style={{
+                width: 28,
+                height: 10,
+                display: "flex",
+                flexDirection: "column",
+                justifyContent: "space-between",
+                opacity: 0.35, // sutil
+              }}
+            >
+              <div style={{ height: 2, borderRadius: 999, background: "rgba(255,255,255,0.9)" }} />
+              <div style={{ height: 2, borderRadius: 999, background: "rgba(255,255,255,0.9)" }} />
+            </div>
+          </div>
 
-          ) : (
-            <div key={i} />
-          )
-        )}
+          {["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", ""].map((n, i) =>
+            n ? (
+              <button
+                key={i}
+                style={{
+                  ...styles.key,
+                  ...(pressedKey === n ? styles.keyPressed : {}),
+                  ...(lastPressedDigit === n
+                    ? lastPressWasCorrect
+                      ? styles.keyGood
+                      : styles.keyBad
+                    : {}),
+                }}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+
+                  setPressedKey(n);
+                  if (pressedKeyTimeoutRef.current) clearTimeout(pressedKeyTimeoutRef.current);
+                  pressedKeyTimeoutRef.current = setTimeout(() => setPressedKey(null), 100);
+                  pressDigit(n);
+
+                  try { navigator.vibrate?.(10); } catch {}
+                }}
+                onPointerUp={(e) => {
+                  e.preventDefault();
+                  setPressedKey(null);
+                }}
+              >
+                {n}
+              </button>
+            ) : (
+              <div key={i} />
+            )
+          )}
+        </div>
       </div>
     </div>
   );
@@ -1179,6 +1368,7 @@ displayStrip: {
     color: "#fff",
     border: "1px solid rgba(255,255,255,0.18)",
     fontWeight: 700,
+    outline: "none",
   },
   keypad: {
     marginTop: "10px",
@@ -1192,12 +1382,13 @@ displayStrip: {
     fontSize: 26, // Aumentado de 22 a 26 (18% más)
     fontWeight: 800,
     borderRadius: 18, // Un poco más redondeado
-    background: "rgba(255,255,255,0.06)",
-    color: "#fff",
+    background: "rgba(255, 255, 255, 0.28)", // gris claro sobre fondo oscuro,
+    color: "rgba(255,255,255,0.92)",
+    border: "1px solid rgba(255,255,255,0.14)",
     borderWidth: "1px",
     borderStyle: "solid",
     borderColor: "rgba(255,255,255,0.18)",
-    transition: "all 0.08s ease", // Cambia a 0.08s (más rápido)
+    transition: "background-color 60ms linear, border-color 60ms linear, color 60ms linear",
     WebkitTapHighlightColor: "transparent",
     outline: "none",
     userSelect: "none",
@@ -1207,16 +1398,17 @@ displayStrip: {
     touchAction: "manipulation",
   },
   keyGood: {
-    background: "rgba(255, 255, 255, 0.15)", // MUY sutil para aciertos
-    borderColor: "rgba(255, 255, 255, 0.5)",
-    boxShadow: "0 0 8px rgba(255, 255, 255, 0.3)",
-},
+    background: "rgba(0,0,0,0.65)",       // oscuro notorio
+    borderColor: "rgba(255,255,255,0.18)",
+    color: "rgba(255,255,255,0.95)",
+  }
+,
 
   keyBad: {
-    background: "rgba(255, 80, 80, 0.25)",  // MÁS FUERTE para errores
-    borderColor: "rgba(255, 62, 62, 0.17)",
-    boxShadow: "0 0 20px rgba(253, 171, 171, 0.83)", // Más brillante
-  },
+    background: "rgb(120, 20, 20)",   // oscuro, rojizo
+    borderColor: "rgba(255,80,80,0.22)",
+    color: "rgba(255,255,255,0.95)",
+},
 
   // Agrega estos estilos:
 optionsButton: {
@@ -1560,9 +1752,9 @@ counterValue: {
   minWidth: 40,
 },
 
-keyPressed: {
-  background: "rgba(255,255,255,0.14)",
-  borderColor: "rgba(255,255,255,0.28)",
-}
+// keyPressed: {
+//   background: "rgba(255,255,255,0.08)",
+//   borderColor: "rgba(255,255,255,0.12)",
+// }
 
 };
