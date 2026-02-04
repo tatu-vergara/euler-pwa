@@ -191,39 +191,6 @@ export default function TrainingScreen({ config, onBack }) {
   const [showSessionStats, setShowSessionStats] = useState(false);
 
   const SESSION_STORAGE_KEY = "euler_training_session";
-    const SAVE_DEBOUNCE_MS = 250;
-    const saveTimerRef = useRef(null);
-    const lastSavedHashRef = useRef("");
-
-    const buildSessionPayload = () => ({
-      state: stateRef.current,
-      seconds,
-      sessionStats,
-      timestamp: Date.now(),
-      config,
-    });
-
-    const flushSaveSession = () => {
-      try {
-        const payload = buildSessionPayload();
-        const json = JSON.stringify(payload);
-
-        if (json === lastSavedHashRef.current) return;
-        lastSavedHashRef.current = json;
-
-        localStorage.setItem(SESSION_STORAGE_KEY, json);
-      } catch (e) {
-        console.warn("Could not flush save session", e);
-      }
-    };
-
-    const scheduleSaveSession = () => {
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = setTimeout(() => {
-        flushSaveSession();
-      }, SAVE_DEBOUNCE_MS);
-    };
-
   const [showCounters, setShowCounters] = useState(true);
 
   const [pressedKey, setPressedKey] = useState(null);
@@ -415,49 +382,44 @@ export default function TrainingScreen({ config, onBack }) {
     }
   }, [revealPunishment, state.revealText]);
 
-//   useEffect(() => {
-//   const el = keypadWrapRef.current;
-//   if (!el) return;
+  useEffect(() => {
+  const el = keypadWrapRef.current;
+  if (!el) return;
 
-//   const measure = () => setKeypadHeight(el.getBoundingClientRect().height);
-//   measure();
+  const measure = () => setKeypadHeight(el.getBoundingClientRect().height);
+  measure();
 
-//   const ro = new ResizeObserver(measure);
-//   ro.observe(el);
+  const ro = new ResizeObserver(measure);
+  ro.observe(el);
 
-//   return () => ro.disconnect();
-// }, []);
+  return () => ro.disconnect();
+}, []);
 
   // useEffect(() => {
   //   localStorage.setItem(NUMPAD_POS_KEY, String(numpadY));
   // }, [numpadY]);
 
   // autosave sesión
-
   useEffect(() => {
     if (loading || err || !digits) return;
 
-    // 1) guarda inmediatamente cuando ya está todo listo
-    flushSaveSession();
+    const interval = setInterval(() => {
+      try {
+        const sessionData = {
+          state,
+          seconds,
+          sessionStats,
+          timestamp: Date.now(),
+          config,
+        };
+        localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(sessionData));
+      } catch (e) {
+        console.warn("Could not save session");
+      }
+    }, 5000);
 
-    // 2) guarda cuando la pestaña se oculta / se cierra (más “a prueba de balas”)
-    const onVisibility = () => {
-      if (document.visibilityState === "hidden") flushSaveSession();
-    };
-
-    const onPageHide = () => {
-      flushSaveSession();
-    };
-
-    document.addEventListener("visibilitychange", onVisibility);
-    window.addEventListener("pagehide", onPageHide);
-
-    return () => {
-      document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("pagehide", onPageHide);
-    };
-  }, [loading, err, digits]); // 👈 dependencias mínimas
-
+    return () => clearInterval(interval);
+  }, [loading, err, digits, state, seconds, sessionStats, config]);
 
   // --- helpers punishment (con ref) ---
   const setPunishment = (val) => {
@@ -1161,7 +1123,7 @@ export default function TrainingScreen({ config, onBack }) {
       )}
 
       {/* Spacer: reserva el alto del keypad para que NO se superponga */}
-      {/* <div style={{ height: keypadHeight }} /> */}
+      <div style={{ height: keypadHeight }} />
 
       {/* Wrapper movible: ENVUELVE al keypad (no cambia estilos internos) */}
       <div
@@ -1208,7 +1170,7 @@ export default function TrainingScreen({ config, onBack }) {
           }}
         >
           {/* HANDLE INVISIBLE para arrastrar (no cambia estética) */}
-          {/* <div
+          <div
             onPointerDown={onKeypadDragStart}
             onPointerMove={onKeypadDragMove}
             onPointerUp={onKeypadDragEnd}
@@ -1238,7 +1200,7 @@ export default function TrainingScreen({ config, onBack }) {
               <div style={{ height: 2, borderRadius: 999, background: "rgba(255,255,255,0.9)" }} />
               <div style={{ height: 2, borderRadius: 999, background: "rgba(255,255,255,0.9)" }} />
             </div>
-          </div> */}
+          </div>
 
           {["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", ""].map((n, i) =>
             n ? (
