@@ -37,6 +37,7 @@ export default function TrainingScreen({ config, onBack }) {
 
   const [bestAllTime, setBestAllTime] = useState(0);
 
+
   // punishment state + ref (para no depender del render)
   const [revealPunishment, setRevealPunishment] = useState(0);
   const revealPunishmentRef = useRef(0);
@@ -191,6 +192,18 @@ export default function TrainingScreen({ config, onBack }) {
   const [showSessionStats, setShowSessionStats] = useState(false);
 
   const SESSION_STORAGE_KEY = "euler_training_session";
+    // --- autosave refs (snapshot más reciente) ---
+  const autosaveRef = useRef({
+    state: null,
+    seconds: 0,
+    sessionStats: null,
+    config: null,
+  });
+
+  useEffect(() => {
+    autosaveRef.current = { state, seconds, sessionStats, config };
+  }, [state, seconds, sessionStats, config]);
+
   const [showCounters, setShowCounters] = useState(true);
 
   const [pressedKey, setPressedKey] = useState(null);
@@ -399,27 +412,102 @@ export default function TrainingScreen({ config, onBack }) {
   //   localStorage.setItem(NUMPAD_POS_KEY, String(numpadY));
   // }, [numpadY]);
 
-  // autosave sesión
+  // autosave sesión (rápido + seguro, sin recrear interval en cada render)
   useEffect(() => {
     if (loading || err || !digits) return;
 
-    const interval = setInterval(() => {
+    let debounceId = null;
+    let lastSavedStr = "";
+    let saving = false;
+
+    const saveNow = () => {
+      if (saving) return;
+      saving = true;
+
       try {
+        const snap = autosaveRef.current;
+
         const sessionData = {
-          state,
-          seconds,
-          sessionStats,
+          state: snap.state,
+          seconds: snap.seconds,
+          sessionStats: snap.sessionStats,
           timestamp: Date.now(),
-          config,
+          config: snap.config,
+        };
+
+        const str = JSON.stringify(sessionData);
+
+        // evita escribir lo mismo una y otra vez
+        if (str !== lastSavedStr) {
+          localStorage.setItem(SESSION_STORAGE_KEY, str);
+          lastSavedStr = str;
+        }
+      } catch (e) {
+        console.warn("Could not save session");
+      } finally {
+        saving = false;
+      }
+    };
+
+    // 1) Guardado rápido debounceado (más “rápido” que esperar 5s)
+    const scheduleFastSave = () => {
+      if (debounceId) clearTimeout(debounceId);
+      debounceId = setTimeout(saveNow, 350);
+    };
+
+    // 2) Fallback periódico (por si algo no gatilla cambios “observados”)
+    const intervalId = setInterval(saveNow, 5000);
+
+    // 3) Flush al salir / background (clave en PWA móvil)
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") saveNow();
+    };
+    const onPageHide = () => saveNow();
+
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", onPageHide);
+
+    // Gatilla un guardado rápido cuando cambian cosas importantes
+    // (ojo: esto NO recrea interval; solo programa un save)
+    // Nota: estos listeners no existen, así que lo hacemos por deps abajo:
+    // ----
+
+    return () => {
+      if (debounceId) clearTimeout(debounceId);
+      clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", onPageHide);
+    };
+  }, [loading, err, digits]);
+
+    // dispara autosave rápido ante cambios relevantes
+  useEffect(() => {
+    if (loading || err || !digits) return;
+
+    // programa un guardado rápido usando el mismo mecanismo del effect anterior:
+    // (simplemente toca localStorage vía el interval/handlers)
+    // Para no duplicar lógica, forzamos un "visibilitychange" falso NO;
+    // Mejor: guardamos con un setTimeout local mínimo:
+    const id = setTimeout(() => {
+      try {
+        const snap = autosaveRef.current;
+        const sessionData = {
+          state: snap.state,
+          seconds: snap.seconds,
+          sessionStats: snap.sessionStats,
+          timestamp: Date.now(),
+          config: snap.config,
         };
         localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(sessionData));
       } catch (e) {
         console.warn("Could not save session");
       }
-    }, 5000);
+    }, 350);
 
-    return () => clearInterval(interval);
-  }, [loading, err, digits, state, seconds, sessionStats, config]);
+    return () => clearTimeout(id);
+  }, [state, seconds, sessionStats, config, loading, err, digits]);
+
+
 
   // --- helpers punishment (con ref) ---
   const setPunishment = (val) => {
@@ -1170,7 +1258,7 @@ export default function TrainingScreen({ config, onBack }) {
           }}
         >
           {/* HANDLE INVISIBLE para arrastrar (no cambia estética) */}
-          <div
+          {/* <div
             onPointerDown={onKeypadDragStart}
             onPointerMove={onKeypadDragMove}
             onPointerUp={onKeypadDragEnd}
@@ -1200,7 +1288,7 @@ export default function TrainingScreen({ config, onBack }) {
               <div style={{ height: 2, borderRadius: 999, background: "rgba(255,255,255,0.9)" }} />
               <div style={{ height: 2, borderRadius: 999, background: "rgba(255,255,255,0.9)" }} />
             </div>
-          </div>
+          </div> */}
 
           {["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", ""].map((n, i) =>
             n ? (
