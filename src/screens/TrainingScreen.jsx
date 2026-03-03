@@ -65,7 +65,7 @@ export default function TrainingScreen({ config, onBack }) {
 
   // debounce estable (sin depender del re-render)
   const lastPressTimeRef = useRef(0);
-  const DEBOUNCE_TIME = 80;
+  const DEBOUNCE_TIME = 30;
 
   const [lastPressedDigit, setLastPressedDigit] = useState(null);
   const [lastPressWasCorrect, setLastPressWasCorrect] = useState(null);
@@ -613,13 +613,6 @@ export default function TrainingScreen({ config, onBack }) {
       setLastPressWasCorrect(null);
     }, isCorrect ? 80 : 80);
 
-    if (typeof window !== "undefined" && "vibrate" in navigator) {
-      try {
-        // vibra solo si falla y NO está bajo castigo (como ya lo tenías)
-        if (!isCorrect && !isUnderPunishment) navigator.vibrate(30);
-      } catch (e) {}
-    }
-
     setFlash(isCorrect ? "good" : "bad");
     if (flashRef.current) clearTimeout(flashRef.current);
     flashRef.current = setTimeout(() => setFlash("none"), isCorrect ? 45 : 75);
@@ -627,7 +620,7 @@ export default function TrainingScreen({ config, onBack }) {
     if (isUnderPunishment) {
       const remaining = decPunishment();
 
-      // si acierta bajo castigo, NO suma correctInRun (tu regla original)
+      // si acierta bajo castigo, NO suma correctInRun 
       if (isCorrect) {
         setState({
           ...next,
@@ -684,12 +677,6 @@ export default function TrainingScreen({ config, onBack }) {
         setLastPressWasCorrect(null);
       }, 40);
 
-      if (typeof window !== "undefined" && "vibrate" in navigator) {
-        try {
-          navigator.vibrate([30, 20, 30]);
-        } catch (e) {}
-      }
-
       setFlash("bad");
       if (flashRef.current) clearTimeout(flashRef.current);
       flashRef.current = setTimeout(() => setFlash("none"), 140);
@@ -735,12 +722,6 @@ export default function TrainingScreen({ config, onBack }) {
         setLastPressedDigit(null);
         setLastPressWasCorrect(null);
       }, 40);
-
-      if (typeof window !== "undefined" && "vibrate" in navigator) {
-        try {
-          navigator.vibrate(30);
-        } catch (e) {}
-      }
 
       setFlash("bad");
       if (flashRef.current) clearTimeout(flashRef.current);
@@ -1311,7 +1292,6 @@ export default function TrainingScreen({ config, onBack }) {
                   pressedKeyTimeoutRef.current = setTimeout(() => setPressedKey(null), 100);
                   pressDigit(n);
 
-                  try { navigator.vibrate?.(10); } catch {}
                 }}
                 onPointerUp={(e) => {
                   e.preventDefault();
