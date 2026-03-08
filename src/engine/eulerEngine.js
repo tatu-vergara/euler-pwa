@@ -1,5 +1,4 @@
 // src/engine/eulerEngine.js
-// src/engine/eulerEngine.js
 export function normalizeDigits(raw) {
   return (raw || "").replace(/[^0-9]/g, "");
 }
@@ -16,30 +15,43 @@ export function normalizeToDecimals(raw) {
   // Caso 2: viene como "271828..." (sin punto)
   const digits = normalizeDigits(s);
 
-  // Si parte con 2, asumimos que ese 2 es la parte entera de e
+  // Si parte con 2, asumimos que ese 2 es la parte entera
   if (digits.startsWith("2")) return digits.slice(1);
 
   return digits;
 }
 
+export async function loadConstantDigits(constant = "e") {
+  const fileMap = {
+    e: "/digits/e_digits.txt",
+    sqrt2: "/digits/sqrt2_digits.txt",
+  };
 
-export async function loadEulerDigits() {
-  const res = await fetch("/digits/e_digits.txt", { cache: "no-store" });
-  if (!res.ok) throw new Error("Could not load e_digits.txt");
+  const filePath = fileMap[constant];
+
+  if (!filePath) {
+    throw new Error(`Unknown constant: ${constant}`);
+  }
+
+  const res = await fetch(filePath, { cache: "no-store" });
+  if (!res.ok) {
+    throw new Error(`Could not load ${filePath}`);
+  }
 
   const text = await res.text();
   const decimals = normalizeToDecimals(text);
 
-  if (decimals.length < 10) throw new Error("Digits file looks too short / invalid.");
-  return decimals; // <- AHORA digits[0] es decimal 1
+  if (decimals.length < 10) {
+    throw new Error("Digits file looks too short / invalid.");
+  }
+
+  return decimals; // digits[0] = decimal 1
 }
 
-
 export function makeInitialState({ startDigit }) {
-  // startDigit: 1 = primer decimal (primer dígito del archivo ya normalizado)
   const startIndex = Math.max(0, (Number(startDigit) || 1) - 1);
 
-    return {
+  return {
     startIndex,
     index: startIndex,
     correctInRun: 0,
@@ -50,7 +62,7 @@ export function makeInitialState({ startDigit }) {
     revealText: "",
     history: [],
     historyOffset: 0,
-    };
+  };
 }
 
 export function expectedDigit(digits, state) {
@@ -58,7 +70,6 @@ export function expectedDigit(digits, state) {
 }
 
 export function displayWindow(digits, state, windowSize = 4, hardMode = false) {
-  // Normal: comportamiento actual
   if (!hardMode) {
     const out = [];
     for (let i = windowSize; i >= 1; i--) {
@@ -68,7 +79,6 @@ export function displayWindow(digits, state, windowSize = 4, hardMode = false) {
     return out;
   }
 
-  // Hard: NO mostrar nada antes del startIndex (evita “spoiler” al empezar en un decimal alto)
   const out = [];
   for (let i = windowSize; i >= 1; i--) {
     const pos = state.index - i;
@@ -76,7 +86,6 @@ export function displayWindow(digits, state, windowSize = 4, hardMode = false) {
   }
   return out;
 }
-
 
 export function submitDigit(digits, state, digit) {
   const exp = expectedDigit(digits, state);
@@ -86,7 +95,6 @@ export function submitDigit(digits, state, digit) {
     const nextIndex = state.index + 1;
     const currentStreak = state.currentStreak + 1;
 
-    // ✅ agrega al historial (últimos 100)
     const nextHistory = [...(state.history || []), digit].slice(-100);
 
     return {
@@ -102,7 +110,6 @@ export function submitDigit(digits, state, digit) {
     };
   }
 
-  // fallo
   return {
     ...state,
     totalMisses: state.totalMisses + 1,
@@ -110,8 +117,6 @@ export function submitDigit(digits, state, digit) {
     currentStreak: 0,
   };
 }
-
-
 
 export function revealExpected(digits, state) {
   const exp = expectedDigit(digits, state);
@@ -122,6 +127,5 @@ export function revealExpected(digits, state) {
 export function autoFill(digits, state) {
   const exp = expectedDigit(digits, state);
   if (!exp) return state;
-  // cuenta como correcto (como “auto-correct”)
   return submitDigit(digits, state, exp);
 }

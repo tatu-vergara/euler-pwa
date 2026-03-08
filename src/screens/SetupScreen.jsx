@@ -1,5 +1,4 @@
 export default function SetupScreen({ config, onChange, onStart }) {
-  // Función para saltar a una posición
   const jumpToPosition = (increment) => {
     const newPosition = Math.max(1, (config.startDigit || 1) + increment);
     onChange({
@@ -10,7 +9,26 @@ export default function SetupScreen({ config, onChange, onStart }) {
 
   return (
     <div style={styles.container}>
-      <h1 style={styles.title}>Euler Trainer</h1>
+      <h1 style={styles.title}>
+        {config.constant === "sqrt2" ? "√2 Trainer" : "Euler Trainer"}
+      </h1>
+
+      <label style={styles.label}>
+        Constant
+        <select
+          value={config.constant || "e"}
+          onChange={(e) =>
+            onChange({
+              ...config,
+              constant: e.target.value,
+            })
+          }
+          style={styles.input}
+        >
+          <option value="e">Euler (e)</option>
+          <option value="sqrt2">Square root of 2 (√2)</option>
+        </select>
+      </label>
 
       <label style={styles.label}>
         Start at decimal
@@ -34,25 +52,24 @@ export default function SetupScreen({ config, onChange, onStart }) {
         />
       </label>
 
-      {/* NUEVO: Botones de salto rápido */}
       <div style={styles.jumpSection}>
         <div style={styles.jumpLabel}>Quick jump:</div>
         <div style={styles.jumpButtons}>
-          <button 
+          <button
             style={styles.jumpButton}
             onClick={() => jumpToPosition(100)}
             title={`Jump to decimal ${(config.startDigit || 1) + 100}`}
           >
             +100
           </button>
-          <button 
+          <button
             style={styles.jumpButton}
             onClick={() => jumpToPosition(1000)}
             title={`Jump to decimal ${(config.startDigit || 1) + 1000}`}
           >
             +1000
           </button>
-          <button 
+          <button
             style={styles.jumpButton}
             onClick={() => jumpToPosition(10000)}
             title={`Jump to decimal ${(config.startDigit || 1) + 10000}`}
@@ -124,7 +141,6 @@ const styles = {
     border: "1px solid #333",
     borderRadius: "8px",
   },
-  // NUEVOS ESTILOS:
   jumpSection: {
     marginTop: 8,
     marginBottom: 8,
@@ -160,7 +176,6 @@ const styles = {
     opacity: 0.6,
     textAlign: "center",
   },
-  // ESTILOS EXISTENTES:
   row: {
     display: "flex",
     gap: "12px",

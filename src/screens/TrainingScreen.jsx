@@ -1,21 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  autoFill,
-  loadEulerDigits,
-  makeInitialState,
-  revealExpected, // (si no lo usas, puedes quitarlo sin afectar lógica)
-  submitDigit,
-} from "../engine/eulerEngine";
-
-/**
- * NOTA:
- * - Este archivo va SIN estilos, tal como pediste.
- * - Mantén tu objeto `styles` EXACTAMENTE como lo tenías antes (sin cambios).
- * - Todo lo funcional/estético del engranaje + menú + resets + modal se mantiene.
- * - El cambio clave es: el conteo de misses del numpad ahora se calcula con `stateRef`
- *   (snapshot estable) y se registra SIEMPRE bien en sessionStats.
- */
-
+import { loadConstantDigits, makeInitialState, submitDigit, autoFill } from "../engine/eulerEngine";
 export default function TrainingScreen({ config, onBack }) {
   const [digits, setDigits] = useState("");
   const [loading, setLoading] = useState(true);
@@ -36,7 +20,6 @@ export default function TrainingScreen({ config, onBack }) {
   const flashRef = useRef(null);
 
   const [bestAllTime, setBestAllTime] = useState(0);
-
 
   // punishment state + ref (para no depender del render)
   const [revealPunishment, setRevealPunishment] = useState(0);
@@ -65,7 +48,7 @@ export default function TrainingScreen({ config, onBack }) {
 
   // debounce estable (sin depender del re-render)
   const lastPressTimeRef = useRef(0);
-  const DEBOUNCE_TIME = 30;
+  const DEBOUNCE_TIME = 80;
 
   const [lastPressedDigit, setLastPressedDigit] = useState(null);
   const [lastPressWasCorrect, setLastPressWasCorrect] = useState(null);
@@ -173,7 +156,6 @@ export default function TrainingScreen({ config, onBack }) {
     e.currentTarget.releasePointerCapture?.(e.pointerId);
   };
 
-
   const [sessionStartTime] = useState(Date.now());
 
   const [sessionStats, setSessionStats] = useState({
@@ -192,7 +174,7 @@ export default function TrainingScreen({ config, onBack }) {
   const [showSessionStats, setShowSessionStats] = useState(false);
 
   const SESSION_STORAGE_KEY = "euler_training_session";
-    // --- autosave refs (snapshot más reciente) ---
+  // --- autosave refs (snapshot más reciente) ---
   const autosaveRef = useRef({
     state: null,
     seconds: 0,
@@ -215,7 +197,7 @@ export default function TrainingScreen({ config, onBack }) {
     setLoading(true);
     setErr("");
 
-    loadEulerDigits()
+    loadConstantDigits(config.constant)
       .then((d) => {
         if (!alive) return;
         setDigits(d);
@@ -224,7 +206,10 @@ export default function TrainingScreen({ config, onBack }) {
           const saved = localStorage.getItem(SESSION_STORAGE_KEY);
           if (saved) {
             const sessionData = JSON.parse(saved);
-            if (sessionData?.config?.startDigit === config.startDigit) {
+            if (
+              sessionData?.config?.startDigit === config.startDigit &&
+              sessionData?.config?.constant === config.constant
+            ) {
               setState(sessionData.state);
               setSeconds(sessionData.seconds || 0);
               setSessionStats(
@@ -266,7 +251,7 @@ export default function TrainingScreen({ config, onBack }) {
     return () => {
       alive = false;
     };
-  }, [config.startDigit]);
+  }, [config.startDigit, config.constant]);
 
   // 2) Persist all-time best
   useEffect(() => {
@@ -396,17 +381,17 @@ export default function TrainingScreen({ config, onBack }) {
   }, [revealPunishment, state.revealText]);
 
   useEffect(() => {
-  const el = keypadWrapRef.current;
-  if (!el) return;
+    const el = keypadWrapRef.current;
+    if (!el) return;
 
-  const measure = () => setKeypadHeight(el.getBoundingClientRect().height);
-  measure();
+    const measure = () => setKeypadHeight(el.getBoundingClientRect().height);
+    measure();
 
-  const ro = new ResizeObserver(measure);
-  ro.observe(el);
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
 
-  return () => ro.disconnect();
-}, []);
+    return () => ro.disconnect();
+  }, []);
 
   // useEffect(() => {
   //   localStorage.setItem(NUMPAD_POS_KEY, String(numpadY));
@@ -467,11 +452,6 @@ export default function TrainingScreen({ config, onBack }) {
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", onPageHide);
 
-    // Gatilla un guardado rápido cuando cambian cosas importantes
-    // (ojo: esto NO recrea interval; solo programa un save)
-    // Nota: estos listeners no existen, así que lo hacemos por deps abajo:
-    // ----
-
     return () => {
       if (debounceId) clearTimeout(debounceId);
       clearInterval(intervalId);
@@ -480,14 +460,10 @@ export default function TrainingScreen({ config, onBack }) {
     };
   }, [loading, err, digits]);
 
-    // dispara autosave rápido ante cambios relevantes
+  // dispara autosave rápido ante cambios relevantes
   useEffect(() => {
     if (loading || err || !digits) return;
 
-    // programa un guardado rápido usando el mismo mecanismo del effect anterior:
-    // (simplemente toca localStorage vía el interval/handlers)
-    // Para no duplicar lógica, forzamos un "visibilitychange" falso NO;
-    // Mejor: guardamos con un setTimeout local mínimo:
     const id = setTimeout(() => {
       try {
         const snap = autosaveRef.current;
@@ -506,8 +482,6 @@ export default function TrainingScreen({ config, onBack }) {
 
     return () => clearTimeout(id);
   }, [state, seconds, sessionStats, config, loading, err, digits]);
-
-
 
   // --- helpers punishment (con ref) ---
   const setPunishment = (val) => {
@@ -528,7 +502,7 @@ export default function TrainingScreen({ config, onBack }) {
     const currentThousand = Math.floor(currentIndex / 1000) * 1000;
     const now = Date.now();
 
-    setSessionStats(prev => {
+    setSessionStats((prev) => {
       const currentHundredPrev = Math.floor((currentIndex - 1) / 100) * 100;
       const currentThousandPrev = Math.floor((currentIndex - 1) / 1000) * 1000;
 
@@ -573,7 +547,6 @@ export default function TrainingScreen({ config, onBack }) {
       return next;
     });
   };
-
 
   // ✅ FIX CRÍTICO: pressDigit determinista (numpad misses ya no “se pierden”)
   const pressDigit = (d) => {
@@ -620,7 +593,7 @@ export default function TrainingScreen({ config, onBack }) {
     if (isUnderPunishment) {
       const remaining = decPunishment();
 
-      // si acierta bajo castigo, NO suma correctInRun 
+      // si acierta bajo castigo, NO suma correctInRun (tu regla original)
       if (isCorrect) {
         setState({
           ...next,
@@ -632,7 +605,6 @@ export default function TrainingScreen({ config, onBack }) {
 
     setState(next);
   };
-
 
   // reveal (mantiene engranaje/flow original)
   const handleReveal = () => {
@@ -834,7 +806,7 @@ export default function TrainingScreen({ config, onBack }) {
                   missesByThousands: {},
                   revealsByHundreds: {},
                   revealsByThousands: {},
-                  correctByHundreds: {},    
+                  correctByHundreds: {},
                   correctByThousands: {},
                   timeByHundreds: {},
                   timeByThousands: {},
@@ -1263,7 +1235,7 @@ export default function TrainingScreen({ config, onBack }) {
                 display: "flex",
                 flexDirection: "column",
                 justifyContent: "space-between",
-                opacity: 0.35, // sutil
+                opacity: 0.35,
               }}
             >
               <div style={{ height: 2, borderRadius: 999, background: "rgba(255,255,255,0.9)" }} />
@@ -1291,7 +1263,6 @@ export default function TrainingScreen({ config, onBack }) {
                   if (pressedKeyTimeoutRef.current) clearTimeout(pressedKeyTimeoutRef.current);
                   pressedKeyTimeoutRef.current = setTimeout(() => setPressedKey(null), 100);
                   pressDigit(n);
-
                 }}
                 onPointerUp={(e) => {
                   e.preventDefault();
