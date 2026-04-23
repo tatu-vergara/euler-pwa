@@ -65,8 +65,6 @@ export default function TrainingScreen({ config, onBack }) {
   const lastActionRef = useRef({ key: "", t: 0 });
   const ACTION_GUARD_MS = 350;
 
-  // const NUMPAD_POS_KEY = "euler_numpad_y";
-
   const keypadWrapRef = useRef(null);
 
   const keypadDragRef = useRef({
@@ -77,84 +75,6 @@ export default function TrainingScreen({ config, onBack }) {
 
   const [keypadYOffset, setKeypadYOffset] = useState(0);
   const [keypadHeight, setKeypadHeight] = useState(0);
-
-  // // posición Y (en px, relativo al bottom)
-  // const [numpadY, setNumpadY] = useState(() => {
-  //   const saved = Number(localStorage.getItem(NUMPAD_POS_KEY));
-  //   return Number.isFinite(saved) ? saved : 0; // 0 = default
-  // });
-
-  // const numpadDragRef = useRef({
-  //   active: false,
-  //   startY: 0,
-  //   startOffset: 0,
-  // });
-
-  // const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
-
-  // const onNumpadPointerDown = (e) => {
-  //   // solo botón primario
-  //   if (e.button !== 0) return;
-
-  //   numpadDragRef.current.active = true;
-  //   numpadDragRef.current.startY = e.clientY;
-  //   numpadDragRef.current.startOffset = numpadY;
-
-  //   e.currentTarget.setPointerCapture?.(e.pointerId);
-  // };
-
-  // const onNumpadPointerMove = (e) => {
-  //   if (!numpadDragRef.current.active) return;
-
-  //   const dy = e.clientY - numpadDragRef.current.startY;
-  //   // dy positivo = arrastras hacia abajo -> baja panel (aumenta offset)
-  //   const next = numpadDragRef.current.startOffset + dy;
-
-  //   // límites: evita que se salga de pantalla
-  //   // Ajusta estos valores según tu layout
-  //   const MIN = -260;  // subir máximo
-  //   const MAX = 260;   // bajar máximo
-
-  //   setNumpadY(clamp(next, MIN, MAX));
-  // };
-
-  // const onNumpadPointerUp = (e) => {
-  //   numpadDragRef.current.active = false;
-  //   e.currentTarget.releasePointerCapture?.(e.pointerId);
-  // };
-
-  const onKeypadDragStart = (e) => {
-    // permite touch + mouse
-    // si es mouse, solo botón principal; si es touch, no aplica
-    if (e.pointerType === "mouse" && e.button !== 0) return;
-
-    e.preventDefault();
-
-    keypadDragRef.current.active = true;
-    keypadDragRef.current.startY = e.clientY;
-    keypadDragRef.current.startOffset = keypadYOffset;
-
-    e.currentTarget.setPointerCapture?.(e.pointerId);
-  };
-
-  const onKeypadDragMove = (e) => {
-    if (!keypadDragRef.current.active) return;
-
-    e.preventDefault();
-
-    const dy = e.clientY - keypadDragRef.current.startY;
-
-    const MIN = -260; // subir
-    const MAX = 260;  // bajar
-
-    const next = keypadDragRef.current.startOffset + dy;
-    setKeypadYOffset(Math.max(MIN, Math.min(MAX, next)));
-  };
-
-  const onKeypadDragEnd = (e) => {
-    keypadDragRef.current.active = false;
-    e.currentTarget.releasePointerCapture?.(e.pointerId);
-  };
 
   const [sessionStartTime] = useState(Date.now());
 
@@ -169,6 +89,9 @@ export default function TrainingScreen({ config, onBack }) {
     timeByThousands: {},
     currentHundredStartTime: Date.now(),
     currentThousandStartTime: Date.now(),
+    // ── NUEVO: historial de reveals ──
+    revealHistory: [],
+    // cada entrada: { centuryNumber, centuryStart, centuryEnd, positions: [n, n, n], digits: "X·X·X", index: n }
   });
 
   const [showSessionStats, setShowSessionStats] = useState(false);
@@ -224,6 +147,7 @@ export default function TrainingScreen({ config, onBack }) {
                   timeByThousands: {},
                   currentHundredStartTime: Date.now(),
                   currentThousandStartTime: Date.now(),
+                  revealHistory: [],
                 }
               );
               setLoading(false);
@@ -393,10 +317,6 @@ export default function TrainingScreen({ config, onBack }) {
     return () => ro.disconnect();
   }, []);
 
-  // useEffect(() => {
-  //   localStorage.setItem(NUMPAD_POS_KEY, String(numpadY));
-  // }, [numpadY]);
-
   // autosave sesión (rápido + seguro, sin recrear interval en cada render)
   useEffect(() => {
     if (loading || err || !digits) return;
@@ -422,7 +342,6 @@ export default function TrainingScreen({ config, onBack }) {
 
         const str = JSON.stringify(sessionData);
 
-        // evita escribir lo mismo una y otra vez
         if (str !== lastSavedStr) {
           localStorage.setItem(SESSION_STORAGE_KEY, str);
           lastSavedStr = str;
@@ -434,16 +353,13 @@ export default function TrainingScreen({ config, onBack }) {
       }
     };
 
-    // 1) Guardado rápido debounceado (más “rápido” que esperar 5s)
     const scheduleFastSave = () => {
       if (debounceId) clearTimeout(debounceId);
       debounceId = setTimeout(saveNow, 350);
     };
 
-    // 2) Fallback periódico (por si algo no gatilla cambios “observados”)
     const intervalId = setInterval(saveNow, 5000);
 
-    // 3) Flush al salir / background (clave en PWA móvil)
     const onVisibility = () => {
       if (document.visibilityState === "hidden") saveNow();
     };
@@ -548,7 +464,6 @@ export default function TrainingScreen({ config, onBack }) {
     });
   };
 
-  // ✅ FIX CRÍTICO: pressDigit determinista (numpad misses ya no “se pierden”)
   const pressDigit = (d) => {
     if (!digits) return;
 
@@ -565,18 +480,14 @@ export default function TrainingScreen({ config, onBack }) {
 
     const isUnderPunishment = revealPunishmentRef.current > 0;
 
-    // ✅ 1) Registrar stats por rango (MISSES y CORRECT) usando beforeIndex
     if (isCorrect) {
-      // solo sumamos "correct" si NO está bajo castigo (para calzar con correctInRun)
       if (!isUnderPunishment) {
         updateSessionStats(beforeIndex, { correct: 1 });
       }
     } else {
-      // miss siempre se cuenta (incluye fallos después del reveal)
       updateSessionStats(beforeIndex, { miss: 1 });
     }
 
-    // feedback UI (igual)
     setLastPressedDigit(d);
     setLastPressWasCorrect(isCorrect);
 
@@ -593,7 +504,6 @@ export default function TrainingScreen({ config, onBack }) {
     if (isUnderPunishment) {
       const remaining = decPunishment();
 
-      // si acierta bajo castigo, NO suma correctInRun (tu regla original)
       if (isCorrect) {
         setState({
           ...next,
@@ -622,11 +532,31 @@ export default function TrainingScreen({ config, onBack }) {
     }
     lastActionRef.current = { key: actionKey, t: now };
 
-    // 1 reveal + 3 misses en stats (tu regla)
     updateSessionStats(stateRef.current.index, { reveal: 1, miss: 3 });
 
-    // set punishment de forma consistente con ref
     setPunishment(3);
+
+    // ── guardar entrada en revealHistory (fuera del setState para evitar doble ejecución) ──
+    const currentIndex = stateRef.current.index;
+    const nextThreeDigitsForHistory = digits.slice(currentIndex, currentIndex + 3);
+    const centuryNumber = Math.floor(currentIndex / 100) + 1;
+    const centuryStart = (centuryNumber - 1) * 100 + 1;
+    const centuryEnd = centuryNumber * 100;
+    const positions = [currentIndex + 1, currentIndex + 2, currentIndex + 3]
+      .filter((p) => p <= centuryEnd);
+    const historyEntry = {
+      centuryNumber,
+      centuryStart,
+      centuryEnd,
+      positions,
+      digits: nextThreeDigitsForHistory.split("").join(" · "),
+      globalIndex: currentIndex + 1,
+    };
+    setSessionStats((prev) => ({
+      ...prev,
+      revealHistory: [...(prev.revealHistory || []), historyEntry],
+    }));
+    // ─────────────────────────────────────────────────────────────────────────
 
     setState((prev) => {
       const nextThreeDigits = digits.slice(prev.index, prev.index + 3);
@@ -672,7 +602,6 @@ export default function TrainingScreen({ config, onBack }) {
     }
     lastActionRef.current = { key: actionKey, t: now };
 
-    // auto cuenta como 1 miss (stats)
     updateSessionStats(stateRef.current.index, { miss: 1 });
 
     setState((prev) => {
@@ -812,6 +741,7 @@ export default function TrainingScreen({ config, onBack }) {
                   timeByThousands: {},
                   currentHundredStartTime: Date.now(),
                   currentThousandStartTime: Date.now(),
+                  revealHistory: [],
                 });
 
                 setSeconds(0);
@@ -846,6 +776,7 @@ export default function TrainingScreen({ config, onBack }) {
                   timeByThousands: {},
                   currentHundredStartTime: Date.now(),
                   currentThousandStartTime: Date.now(),
+                  revealHistory: [],
                 });
 
                 setShowOptions(false);
@@ -1058,7 +989,58 @@ export default function TrainingScreen({ config, onBack }) {
               )}
             </div>
           </div>
+
+          {/* ── NUEVO: Reveal History ── */}
+          <RevealHistorySection revealHistory={sessionStats.revealHistory || []} />
+
         </div>
+      </div>
+    );
+  }
+
+  // ── NUEVO: componente separado para el historial de reveals (con toggle) ──
+  function RevealHistorySection({ revealHistory }) {
+    const [open, setOpen] = useState(false);
+    const count = revealHistory.length;
+
+    return (
+      <div style={styles.revealHistorySection}>
+        <button
+          style={styles.revealHistoryToggle}
+          onClick={() => setOpen((v) => !v)}
+        >
+          <span>👁 Reveal History</span>
+          <span style={styles.revealHistoryMeta}>
+            {count} reveal{count !== 1 ? "s" : ""}
+            <span style={styles.revealHistoryChevron}>{open ? "▲" : "▼"}</span>
+          </span>
+        </button>
+
+        {open && (
+          <div style={styles.revealHistoryList}>
+            {count === 0 ? (
+              <div style={styles.emptyTable}>No reveals this session</div>
+            ) : (
+              revealHistory.map((entry, i) => (
+                <div key={i} style={styles.revealHistoryRow}>
+                  <div style={styles.revealHistoryIndex}>#{i + 1}</div>
+                  <div style={styles.revealHistoryContent}>
+                    <div style={styles.revealHistoryCentury}>
+                      #{entry.centuryNumber}
+                      <span style={styles.revealHistoryRange}>
+                        {" "}({entry.centuryStart}–{entry.centuryEnd})
+                      </span>
+                    </div>
+                    <div style={styles.revealHistoryPositions}>
+                      Positions: {entry.positions.join(", ")}
+                    </div>
+                  </div>
+                  <div style={styles.revealHistoryDigits}>{entry.digits}</div>
+                </div>
+              ))
+            )}
+          </div>
+        )}
       </div>
     );
   }
@@ -1108,8 +1090,9 @@ export default function TrainingScreen({ config, onBack }) {
         </div>
       </div>
 
-      <div style={styles.timer}>{config.showTimer ? formatTime(seconds) : ""}</div>
+      {/* ── CAMBIO 2: timer removido de aquí, ahora vive dentro del bloque de stats ── */}
 
+      {/* ── Stats box: ahora incluye el timer como primera fila cuando está activo ── */}
       <div
         style={styles.verticalCounters}
         onClick={() => setShowCounters(!showCounters)}
@@ -1117,6 +1100,15 @@ export default function TrainingScreen({ config, onBack }) {
       >
         {showCounters ? (
           <>
+            {/* ── NUEVO: timer como primera fila del bloque, solo si config.showTimer ── */}
+            {config.showTimer && (
+              <div style={styles.counterItem}>
+                <span style={styles.counterLabel}>Time:</span>
+                <span style={{ ...styles.counterValue, fontVariantNumeric: "tabular-nums" }}>
+                  {formatTime(seconds)}
+                </span>
+              </div>
+            )}
             <div style={styles.counterItem}>
               <span style={styles.counterLabel}>Correct:</span>
               <span style={styles.counterValue}>{state.correctInRun}</span>
@@ -1170,7 +1162,6 @@ export default function TrainingScreen({ config, onBack }) {
       <div
         ref={keypadWrapRef}
         onPointerDown={(e) => {
-          // evita drag si el pointerDown fue en un botón
           if (e.target?.tagName === "BUTTON") return;
 
           keypadDragRef.current.active = true;
@@ -1184,7 +1175,6 @@ export default function TrainingScreen({ config, onBack }) {
 
           const dy = e.clientY - keypadDragRef.current.startY;
 
-          // límites: por defecto solo subir (negativo) y volver a 0
           const minY = -Math.max(0, keypadHeight - 10);
           const maxY = 0;
 
@@ -1210,39 +1200,6 @@ export default function TrainingScreen({ config, onBack }) {
             transform: `translateY(${keypadYOffset}px)`,
           }}
         >
-          {/* HANDLE INVISIBLE para arrastrar (no cambia estética) */}
-          {/* <div
-            onPointerDown={onKeypadDragStart}
-            onPointerMove={onKeypadDragMove}
-            onPointerUp={onKeypadDragEnd}
-            onPointerCancel={onKeypadDragEnd}
-            style={{
-              height: 16,
-              gridColumn: "1 / -1",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              touchAction: "none",
-              cursor: "grab",
-              background: "transparent",
-            }}
-            title="Drag"
-          >
-            <div
-              style={{
-                width: 28,
-                height: 10,
-                display: "flex",
-                flexDirection: "column",
-                justifyContent: "space-between",
-                opacity: 0.35,
-              }}
-            >
-              <div style={{ height: 2, borderRadius: 999, background: "rgba(255,255,255,0.9)" }} />
-              <div style={{ height: 2, borderRadius: 999, background: "rgba(255,255,255,0.9)" }} />
-            </div>
-          </div> */}
-
           {["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", ""].map((n, i) =>
             n ? (
               <button
@@ -1301,7 +1258,7 @@ const styles = {
     maxWidth: 520,
     margin: "0 auto",
     boxSizing: "border-box",
-    position: "relative", // AÑADE ESTA LÍNEA (importante para el menú flotante)
+    position: "relative",
   },
   topBar: {
     display: "flex",
@@ -1319,48 +1276,45 @@ const styles = {
   displayStripWrap: {
     display: "flex",
     alignItems: "center",
-    padding: "8px", // CAMBIADO de 10 a 8 (menos espacio arriba/abajo)
+    padding: "8px",
     minWidth: 0,
   },
-displayStrip: {
-  display: "flex",
-  gap: 6,
-  overflowX: "auto",
-  WebkitOverflowScrolling: "touch",
-  cursor: "grab",
-  userSelect: "none",
-  scrollbarWidth: "none",
-  msOverflowStyle: "none",
-  "&::-webkit-scrollbar": {
-    display: "none",
+  displayStrip: {
+    display: "flex",
+    gap: 6,
+    overflowX: "auto",
+    WebkitOverflowScrolling: "touch",
+    cursor: "grab",
+    userSelect: "none",
+    scrollbarWidth: "none",
+    msOverflowStyle: "none",
+    "&::-webkit-scrollbar": {
+      display: "none",
+    },
+    flexDirection: "row-reverse",
+    width: "100%",
   },
-  // QUITA justifyContent: "flex-end"
-  // AGREGA esto:
-  flexDirection: "row-reverse", // ← ESTA ES LA CLAVE
-  width: "100%",
-},
   stripCell: {
-    width: 36, // Más pequeño para 10 visibles
+    width: 36,
     height: 36,
     borderRadius: 8,
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    fontSize: 20, // Más pequeño
+    fontSize: 20,
     fontWeight: 700,
     border: "1px solid rgba(255,255,255,0.18)",
     background: "rgba(255,255,255,0.06)",
     flexShrink: 0,
-},
-
+  },
   blankBox: {
-    width: 36, // Más pequeño
+    width: 36,
     height: 36,
     borderRadius: 8,
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    fontSize: 18, // Más pequeño
+    fontSize: 18,
     fontWeight: 700,
     border: "1px solid rgba(255,255,255,0.22)",
     background: "rgba(255,255,255,0.10)",
@@ -1374,11 +1328,10 @@ displayStrip: {
     border: "1px solid rgba(255,140,140,0.60)",
     background: "rgba(255,140,140,0.12)",
   },
+  // ── CAMBIO 2: estilo timer eliminado del layout independiente ──
+  // (el timer ahora vive dentro de verticalCounters como una fila más)
   timer: {
-    minHeight: 18,
-    textAlign: "center",
-    opacity: 0.55,
-    fontSize: 12,
+    display: "none", // oculto — reemplazado por la fila dentro de verticalCounters
   },
   counters: {
     display: "flex",
@@ -1413,15 +1366,14 @@ displayStrip: {
     marginTop: "10px",
     display: "grid",
     gridTemplateColumns: "repeat(3, 1fr)",
-    gap: "12px", // Aumentado de 10px a 12px (20% más)
+    gap: "12px",
   },
-
   key: {
-    padding: "20px", // Aumentado de 16px a 20px (25% más)
-    fontSize: 26, // Aumentado de 22 a 26 (18% más)
+    padding: "20px",
+    fontSize: 26,
     fontWeight: 800,
-    borderRadius: 18, // Un poco más redondeado
-    background: "rgba(255, 255, 255, 0.28)", // gris claro sobre fondo oscuro,
+    borderRadius: 18,
+    background: "rgba(255, 255, 255, 0.28)",
     color: "rgba(255,255,255,0.92)",
     border: "1px solid rgba(255,255,255,0.14)",
     borderWidth: "1px",
@@ -1437,90 +1389,76 @@ displayStrip: {
     touchAction: "manipulation",
   },
   keyGood: {
-    background: "rgba(0,0,0,0.65)",       // oscuro notorio
+    background: "rgba(0,0,0,0.65)",
     borderColor: "rgba(255,255,255,0.18)",
     color: "rgba(255,255,255,0.95)",
-  }
-,
-
+  },
   keyBad: {
-    background: "rgb(120, 20, 20)",   // oscuro, rojizo
+    background: "rgb(120, 20, 20)",
     borderColor: "rgba(255,80,80,0.22)",
     color: "rgba(255,255,255,0.95)",
-},
-
-  // Agrega estos estilos:
-optionsButton: {
-  background: "rgba(255,255,255,0.10)",
-  color: "#fff",
-  border: "1px solid rgba(255,255,255,0.18)",
-  borderRadius: 10,
-  padding: "10px 14px",
-  fontSize: 18,
-  cursor: "pointer",
-},
-
-optionsMenu: {
-  position: "absolute",
-  top: 60,
-  right: 16,
-  background: "rgba(0, 0, 0, 0.95)",
-  border: "1px solid rgba(255,255,255,0.25)",
-  borderRadius: 12,
-  padding: 16,
-  zIndex: 1000,
-  minWidth: 220,
-  backdropFilter: "blur(10px)",
-},
-
-optionsTitle: {
-  fontSize: 14,
-  fontWeight: 700,
-  marginBottom: 12,
-  opacity: 0.9,
-  borderBottom: "1px solid rgba(255,255,255,0.1)",
-  paddingBottom: 8,
-},
-
-optionItem: {
-  display: "flex",
-  alignItems: "center",
-  gap: 10,
-  marginBottom: 12, // Aumentado de 10
-  fontSize: 14,
-  cursor: "pointer",
-  padding: "6px 8px",
-  borderRadius: 6,
-  transition: 'background 0.2s',
-  '&:hover': {
-    background: 'rgba(255,255,255,0.05)',
   },
-},
-
-checkbox: {
-  width: 16,
-  height: 16,
-  cursor: "pointer",
-},
-
-menuDivider: {
-  height: 1,
-  background: "rgba(255,255,255,0.1)",
-  margin: "12px 0",
-},
-
-menuButton: {
-  width: "100%",
-  padding: "10px 14px",
-  background: "rgba(255,255,255,0.10)",
-  color: "#fff",
-  border: "1px solid rgba(255,140,140,0.3)",
-  borderRadius: 8,
-  cursor: "pointer",
-  fontSize: 14,
-  textAlign: "center",
-},
-
+  optionsButton: {
+    background: "rgba(255,255,255,0.10)",
+    color: "#fff",
+    border: "1px solid rgba(255,255,255,0.18)",
+    borderRadius: 10,
+    padding: "10px 14px",
+    fontSize: 18,
+    cursor: "pointer",
+  },
+  optionsMenu: {
+    position: "absolute",
+    top: 60,
+    right: 16,
+    background: "rgba(0, 0, 0, 0.95)",
+    border: "1px solid rgba(255,255,255,0.25)",
+    borderRadius: 12,
+    padding: 16,
+    zIndex: 1000,
+    minWidth: 220,
+    backdropFilter: "blur(10px)",
+  },
+  optionsTitle: {
+    fontSize: 14,
+    fontWeight: 700,
+    marginBottom: 12,
+    opacity: 0.9,
+    borderBottom: "1px solid rgba(255,255,255,0.1)",
+    paddingBottom: 8,
+  },
+  optionItem: {
+    display: "flex",
+    alignItems: "center",
+    gap: 10,
+    marginBottom: 12,
+    fontSize: 14,
+    cursor: "pointer",
+    padding: "6px 8px",
+    borderRadius: 6,
+    transition: "background 0.2s",
+  },
+  checkbox: {
+    width: 16,
+    height: 16,
+    cursor: "pointer",
+  },
+  menuDivider: {
+    height: 1,
+    background: "rgba(255,255,255,0.1)",
+    margin: "12px 0",
+  },
+  menuButton: {
+    width: "100%",
+    padding: "10px 14px",
+    background: "rgba(255,255,255,0.10)",
+    color: "#fff",
+    border: "1px solid rgba(255,140,140,0.3)",
+    borderRadius: 8,
+    cursor: "pointer",
+    fontSize: 14,
+    textAlign: "center",
+  },
   centuryIndicator: {
     display: "flex",
     flexDirection: "column",
@@ -1534,266 +1472,295 @@ menuButton: {
     marginRight: 12,
     flexShrink: 0,
   },
-
   centuryLabel: {
     fontSize: 14,
     fontWeight: 700,
     opacity: 0.9,
   },
-
   centurySubtitle: {
     fontSize: 10,
     opacity: 0.6,
     marginTop: 2,
-},
-
-  // Agrega estos estilos al final:
-modalOverlay: {
-  position: 'fixed',
-  top: 0,
-  left: 0,
-  right: 0,
-  bottom: 0,
-  backgroundColor: 'rgba(0, 0, 0, 0.85)',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  zIndex: 2000,
-  backdropFilter: 'blur(5px)',
-  padding: 16,
-},
-
-modalContent: {
-  backgroundColor: 'rgba(20, 20, 20, 0.95)',
-  borderRadius: 16,
-  padding: 20,
-  maxWidth: 500,
-  width: '100%',
-  maxHeight: '85vh',
-  overflowY: 'auto',
-  border: '1px solid rgba(255,255,255,0.15)',
-  boxShadow: '0 10px 30px rgba(0,0,0,0.5)',
-},
-
-modalHeader: {
-  display: 'flex',
-  justifyContent: 'space-between',
-  alignItems: 'center',
-  marginBottom: 20,
-  borderBottom: '1px solid rgba(255,255,255,0.1)',
-  paddingBottom: 12,
-},
-
-modalClose: {
-  background: 'none',
-  border: 'none',
-  color: '#fff',
-  fontSize: 28,
-  cursor: 'pointer',
-  opacity: 0.7,
-  padding: '0 8px',
-  lineHeight: 1,
-  '&:hover': {
-    opacity: 1,
   },
-},
-
-statsSummary: {
-  display: 'grid',
-  gridTemplateColumns: 'repeat(2, 1fr)',
-  gap: 12,
-  marginBottom: 20,
-},
-
-statCard: {
-  background: 'rgba(255,255,255,0.05)',
-  borderRadius: 10,
-  padding: 16,
-  textAlign: 'center',
-  border: '1px solid rgba(255,255,255,0.08)',
-},
-
-statValue: {
-  fontSize: 22,
-  fontWeight: 'bold',
-  marginBottom: 4,
-  color: '#fff',
-},
-
-statLabel: {
-  fontSize: 12,
-  opacity: 0.7,
-  color: '#ccc',
-},
-
-currentProgress: {
-  background: 'rgba(100, 150, 255, 0.08)',
-  borderRadius: 10,
-  padding: 16,
-  marginBottom: 20,
-  border: '1px solid rgba(100, 150, 255, 0.2)',
-},
-
-progressSection: {
-  marginBottom: 12,
-  '&:last-child': {
-    marginBottom: 0,
+  modalOverlay: {
+    position: "fixed",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: "rgba(0, 0, 0, 0.85)",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    zIndex: 2000,
+    backdropFilter: "blur(5px)",
+    padding: 16,
   },
-},
-
-progressLabel: {
-  fontSize: 14,
-  fontWeight: 600,
-  marginBottom: 4,
-  color: '#aaccff',
-},
-
-progressValue: {
-  fontSize: 13,
-  opacity: 0.9,
-  color: '#ccc',
-},
-
-statsTables: {
-  display: 'grid',
-  gridTemplateColumns: '1fr',
-  gap: 20,
-},
-
-tableSection: {
-  background: 'rgba(255,255,255,0.03)',
-  borderRadius: 10,
-  padding: 16,
-  border: '1px solid rgba(255,255,255,0.05)',
-},
-
-tableTitle: {
-  marginTop: 0,
-  marginBottom: 12,
-  fontSize: 16,
-  opacity: 0.9,
-  color: '#fff',
-},
-
-table: {
-  display: 'flex',
-  flexDirection: 'column',
-  gap: 8,
-  maxHeight: 200,
-  overflowY: 'auto',
-  paddingRight: 8,
-},
-
-tableRow: {
-  display: 'flex',
-  alignItems: 'center',
-  gap: 12,
-  padding: '8px 0',
-  borderBottom: '1px solid rgba(255,255,255,0.03)',
-  fontSize: 14,
-},
-
-tableColRange: {
-  minWidth: 110,
-  flexShrink: 0,
-},
-
-tableColDetails: {
-  flex: 1,
-  minWidth: 0,
-  opacity: 0.95,
-},
-
-tableColPercent: {
-  minWidth: 56,
-  flexShrink: 0,
-  textAlign: 'right',
-  fontWeight: 700,
-  opacity: 0.95,
-},
-
-tableCell: {
-  color: '#ddd',
-},
-
-emptyTable: {
-  textAlign: 'center',
-  padding: 20,
-  opacity: 0.5,
-  fontSize: 14,
-  color: '#aaa',
-},
-
-// Agrega estos estilos:
-actionButtons: {
-  display: 'flex',
-  flexDirection: 'column',
-  gap: 8,
-},
-
-actionButton: {
-  width: "100%",
-  padding: "12px 14px",
-  background: "rgba(100, 150, 255, 0.15)",
-  color: "#fff",
-  border: "1px solid rgba(100, 150, 255, 0.3)",
-  borderRadius: 8,
-  cursor: "pointer",
-  fontSize: 14,
-  textAlign: "center",
-  fontWeight: 600,
-  transition: 'all 0.2s',
-  '&:hover': {
-    background: "rgba(100, 150, 255, 0.25)",
-    transform: 'translateY(-1px)',
+  modalContent: {
+    backgroundColor: "rgba(20, 20, 20, 0.95)",
+    borderRadius: 16,
+    padding: 20,
+    maxWidth: 500,
+    width: "100%",
+    maxHeight: "85vh",
+    overflowY: "auto",
+    border: "1px solid rgba(255,255,255,0.15)",
+    boxShadow: "0 10px 30px rgba(0,0,0,0.5)",
   },
-  '&:active': {
-    transform: 'translateY(0)',
+  modalHeader: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 20,
+    borderBottom: "1px solid rgba(255,255,255,0.1)",
+    paddingBottom: 12,
   },
-},
-
-verticalCounters: {
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "flex-start",
-  marginLeft: 16,
-  marginTop: 4,
-  marginBottom: 4,
-  gap: 4,
-  cursor: "pointer", // Hace todo el bloque clickeable
-  padding: "8px 12px", // Un poco más de área para click
-  borderRadius: 8, // Bordes redondeados
-  background: "rgba(255,255,255,0.02)", // Fondo sutil
-  border: "1px solid rgba(255,255,255,0.05)", // Borde sutil
-  transition: "all 0.2s",
-  "&:hover": {
-    background: "rgba(255,255,255,0.04)",
-    borderColor: "rgba(255,255,255,0.1)",
+  modalClose: {
+    background: "none",
+    border: "none",
+    color: "#fff",
+    fontSize: 28,
+    cursor: "pointer",
+    opacity: 0.7,
+    padding: "0 8px",
+    lineHeight: 1,
   },
-},
+  statsSummary: {
+    display: "grid",
+    gridTemplateColumns: "repeat(2, 1fr)",
+    gap: 12,
+    marginBottom: 20,
+  },
+  statCard: {
+    background: "rgba(255,255,255,0.05)",
+    borderRadius: 10,
+    padding: 16,
+    textAlign: "center",
+    border: "1px solid rgba(255,255,255,0.08)",
+  },
+  statValue: {
+    fontSize: 22,
+    fontWeight: "bold",
+    marginBottom: 4,
+    color: "#fff",
+  },
+  statLabel: {
+    fontSize: 12,
+    opacity: 0.7,
+    color: "#ccc",
+  },
+  currentProgress: {
+    background: "rgba(100, 150, 255, 0.08)",
+    borderRadius: 10,
+    padding: 16,
+    marginBottom: 20,
+    border: "1px solid rgba(100, 150, 255, 0.2)",
+  },
+  progressSection: {
+    marginBottom: 12,
+  },
+  progressLabel: {
+    fontSize: 14,
+    fontWeight: 600,
+    marginBottom: 4,
+    color: "#aaccff",
+  },
+  progressValue: {
+    fontSize: 13,
+    opacity: 0.9,
+    color: "#ccc",
+  },
+  statsTables: {
+    display: "grid",
+    gridTemplateColumns: "1fr",
+    gap: 20,
+  },
+  tableSection: {
+    background: "rgba(255,255,255,0.03)",
+    borderRadius: 10,
+    padding: 16,
+    border: "1px solid rgba(255,255,255,0.05)",
+  },
+  tableTitle: {
+    marginTop: 0,
+    marginBottom: 12,
+    fontSize: 16,
+    opacity: 0.9,
+    color: "#fff",
+  },
+  table: {
+    display: "flex",
+    flexDirection: "column",
+    gap: 8,
+    maxHeight: 200,
+    overflowY: "auto",
+    paddingRight: 8,
+  },
+  tableRow: {
+    display: "flex",
+    alignItems: "center",
+    gap: 12,
+    padding: "8px 0",
+    borderBottom: "1px solid rgba(255,255,255,0.03)",
+    fontSize: 14,
+  },
+  tableColRange: {
+    minWidth: 110,
+    flexShrink: 0,
+  },
+  tableColDetails: {
+    flex: 1,
+    minWidth: 0,
+    opacity: 0.95,
+  },
+  tableColPercent: {
+    minWidth: 56,
+    flexShrink: 0,
+    textAlign: "right",
+    fontWeight: 700,
+    opacity: 0.95,
+  },
+  tableCell: {
+    color: "#ddd",
+  },
+  emptyTable: {
+    textAlign: "center",
+    padding: 20,
+    opacity: 0.5,
+    fontSize: 14,
+    color: "#aaa",
+  },
+  actionButtons: {
+    display: "flex",
+    flexDirection: "column",
+    gap: 8,
+  },
+  actionButton: {
+    width: "100%",
+    padding: "12px 14px",
+    background: "rgba(100, 150, 255, 0.15)",
+    color: "#fff",
+    border: "1px solid rgba(100, 150, 255, 0.3)",
+    borderRadius: 8,
+    cursor: "pointer",
+    fontSize: 14,
+    textAlign: "center",
+    fontWeight: 600,
+    transition: "all 0.2s",
+  },
+  verticalCounters: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "flex-start",
+    marginLeft: 16,
+    marginTop: 4,
+    marginBottom: 4,
+    gap: 4,
+    cursor: "pointer",
+    padding: "8px 12px",
+    borderRadius: 8,
+    background: "rgba(255,255,255,0.02)",
+    border: "1px solid rgba(255,255,255,0.05)",
+    transition: "all 0.2s",
+  },
+  counterItem: {
+    display: "flex",
+    alignItems: "center",
+    gap: 8,
+  },
+  counterLabel: {
+    fontSize: 12,
+    opacity: 0.7,
+    minWidth: 70,
+    textAlign: "right",
+  },
+  counterValue: {
+    fontSize: 14,
+    fontWeight: "bold",
+    minWidth: 40,
+  },
 
-counterItem: {
-  display: "flex",
-  alignItems: "center",
-  gap: 8,
-},
-
-counterLabel: {
-  fontSize: 12,
-  opacity: 0.7,
-  minWidth: 70,
-  textAlign: "right",
-},
-
-counterValue: {
-  fontSize: 14,
-  fontWeight: "bold",
-  minWidth: 40,
-},
-
-// keyPressed: {
-//   background: "rgba(255,255,255,0.08)",
-//   borderColor: "rgba(255,255,255,0.12)",
-// }
-
+  // ── NUEVO: estilos del historial de reveals en SessionStatsModal ─────────
+  revealHistorySection: {
+    marginTop: 20,
+    borderRadius: 10,
+    border: "1px solid rgba(255, 200, 80, 0.25)",
+    background: "rgba(255, 190, 60, 0.04)",
+    overflow: "hidden",
+  },
+  revealHistoryToggle: {
+    width: "100%",
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    padding: "14px 16px",
+    background: "transparent",
+    border: "none",
+    color: "#fff",
+    fontSize: 15,
+    fontWeight: 600,
+    cursor: "pointer",
+    textAlign: "left",
+  },
+  revealHistoryMeta: {
+    fontSize: 13,
+    opacity: 0.65,
+    display: "flex",
+    alignItems: "center",
+    gap: 8,
+  },
+  revealHistoryChevron: {
+    fontSize: 10,
+    opacity: 0.7,
+  },
+  revealHistoryList: {
+    borderTop: "1px solid rgba(255,200,80,0.15)",
+    padding: "8px 0",
+    maxHeight: 280,
+    overflowY: "auto",
+  },
+  revealHistoryRow: {
+    display: "flex",
+    alignItems: "center",
+    gap: 12,
+    padding: "10px 16px",
+    borderBottom: "1px solid rgba(255,255,255,0.04)",
+  },
+  revealHistoryIndex: {
+    fontSize: 11,
+    opacity: 0.4,
+    minWidth: 24,
+    flexShrink: 0,
+    textAlign: "right",
+  },
+  revealHistoryContent: {
+    flex: 1,
+    minWidth: 0,
+    display: "flex",
+    flexDirection: "column",
+    gap: 2,
+  },
+  revealHistoryCentury: {
+    fontSize: 13,
+    fontWeight: 600,
+    color: "#fff",
+  },
+  revealHistoryRange: {
+    fontWeight: 400,
+    opacity: 0.6,
+    fontSize: 12,
+  },
+  revealHistoryPositions: {
+    fontSize: 11,
+    opacity: 0.5,
+    color: "#ccc",
+  },
+  revealHistoryDigits: {
+    fontSize: 18,
+    fontWeight: 800,
+    letterSpacing: "0.1em",
+    color: "rgba(255, 215, 90, 0.95)",
+    flexShrink: 0,
+  },
+  // ─────────────────────────────────────────────────────────────────────────
 };
