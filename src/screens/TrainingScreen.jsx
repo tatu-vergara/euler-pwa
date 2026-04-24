@@ -538,19 +538,17 @@ export default function TrainingScreen({ config, onBack }) {
 
     // ── guardar entrada en revealHistory (fuera del setState para evitar doble ejecución) ──
     const currentIndex = stateRef.current.index;
-    const nextThreeDigitsForHistory = digits.slice(currentIndex, currentIndex + 3);
-    const centuryNumber = Math.floor(currentIndex / 100) + 1;
-    const centuryStart = (centuryNumber - 1) * 100 + 1;
-    const centuryEnd = centuryNumber * 100;
-    const positions = [currentIndex + 1, currentIndex + 2, currentIndex + 3]
-      .filter((p) => p <= centuryEnd);
+    const centuryStart = Math.floor(currentIndex / 100) * 100 + 1;
+    const centuryEnd = Math.floor(currentIndex / 100) * 100 + 100;
+    const beforeDigits = digits.slice(Math.max(0, currentIndex - 3), currentIndex).split("").join(" · ");
+    const revealedDigits = digits.slice(currentIndex, currentIndex + 3).split("").join(" · ");
+    const afterDigits = digits.slice(currentIndex + 3, currentIndex + 6).split("").join(" · ");
     const historyEntry = {
-      centuryNumber,
       centuryStart,
       centuryEnd,
-      positions,
-      digits: nextThreeDigitsForHistory.split("").join(" · "),
-      globalIndex: currentIndex + 1,
+      before: beforeDigits,
+      digits: revealedDigits,
+      after: afterDigits,
     };
     setSessionStats((prev) => ({
       ...prev,
@@ -1026,13 +1024,15 @@ export default function TrainingScreen({ config, onBack }) {
                   <div style={styles.revealHistoryIndex}>#{i + 1}</div>
                   <div style={styles.revealHistoryContent}>
                     <div style={styles.revealHistoryCentury}>
-                      #{entry.centuryNumber}
                       <span style={styles.revealHistoryRange}>
-                        {" "}({entry.centuryStart}–{entry.centuryEnd})
+                        {entry.centuryStart}–{entry.centuryEnd}
                       </span>
                     </div>
                     <div style={styles.revealHistoryPositions}>
-                      Positions: {entry.positions.join(", ")}
+                      <span style={styles.revealHistoryContextLabel}>Before:</span> {entry.before || "—"}
+                    </div>
+                    <div style={styles.revealHistoryPositions}>
+                      <span style={styles.revealHistoryContextLabel}>After:</span> {entry.after || "—"}
                     </div>
                   </div>
                   <div style={styles.revealHistoryDigits}>{entry.digits}</div>
@@ -1754,6 +1754,10 @@ const styles = {
     fontSize: 11,
     opacity: 0.5,
     color: "#ccc",
+  },
+  revealHistoryContextLabel: {
+    opacity: 0.6,
+    fontStyle: "italic",
   },
   revealHistoryDigits: {
     fontSize: 18,
