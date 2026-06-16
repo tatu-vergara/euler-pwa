@@ -6,7 +6,7 @@ export function normalizeDigits(raw) {
 export function normalizeToDecimals(raw) {
   const s = String(raw || "").trim();
 
-  // Caso 1: viene con "2.718..."
+  // Caso 1: viene con "2.718..." o "1.618..."
   if (s.includes(".")) {
     const afterDot = s.split(".")[1] || "";
     return normalizeDigits(afterDot);
@@ -15,9 +15,10 @@ export function normalizeToDecimals(raw) {
   // Caso 2: viene como "271828..." (sin punto)
   const digits = normalizeDigits(s);
 
-  // Si parte con 2, asumimos que ese 2 es la parte entera
+  // Si parte con 2, asumimos que ese 2 es la parte entera (para Euler)
   if (digits.startsWith("2")) return digits.slice(1);
 
+  // Para otros (como áureo sin punto) devolvemos todos los dígitos
   return digits;
 }
 
@@ -25,10 +26,10 @@ export async function loadConstantDigits(constant = "e") {
   const fileMap = {
     e: "/digits/e_digits.txt",
     sqrt2: "/digits/sqrt2_digits.txt",
+    golden: "/digits/golden_digits.txt",
   };
 
   const filePath = fileMap[constant];
-
   if (!filePath) {
     throw new Error(`Unknown constant: ${constant}`);
   }
@@ -41,16 +42,18 @@ export async function loadConstantDigits(constant = "e") {
   const text = await res.text();
   const decimals = normalizeToDecimals(text);
 
+  // Depuración (opcional, eliminar después)
+  console.log(`Loaded ${constant}:`, decimals.slice(0, 20) + "...");
+
   if (decimals.length < 10) {
     throw new Error("Digits file looks too short / invalid.");
   }
 
-  return decimals; // digits[0] = decimal 1
+  return decimals;
 }
 
 export function makeInitialState({ startDigit }) {
   const startIndex = Math.max(0, (Number(startDigit) || 1) - 1);
-
   return {
     startIndex,
     index: startIndex,
@@ -78,7 +81,6 @@ export function displayWindow(digits, state, windowSize = 4, hardMode = false) {
     }
     return out;
   }
-
   const out = [];
   for (let i = windowSize; i >= 1; i--) {
     const pos = state.index - i;
@@ -94,9 +96,7 @@ export function submitDigit(digits, state, digit) {
   if (digit === exp) {
     const nextIndex = state.index + 1;
     const currentStreak = state.currentStreak + 1;
-
     const nextHistory = [...(state.history || []), digit].slice(-100);
-
     return {
       ...state,
       index: nextIndex,

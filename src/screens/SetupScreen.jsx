@@ -7,11 +7,21 @@ export default function SetupScreen({ config, onChange, onStart }) {
     });
   };
 
+  // Determinar el título según la constante seleccionada
+  const getTitle = () => {
+    switch (config.constant) {
+      case "sqrt2":
+        return "√2 Trainer";
+      case "golden":
+        return "Golden Ratio Trainer";
+      default:
+        return "Euler Trainer";
+    }
+  };
+
   return (
     <div style={styles.container}>
-      <h1 style={styles.title}>
-        {config.constant === "sqrt2" ? "√2 Trainer" : "Euler Trainer"}
-      </h1>
+      <h1 style={styles.title}>{getTitle()}</h1>
 
       <label style={styles.label}>
         Constant
@@ -27,6 +37,8 @@ export default function SetupScreen({ config, onChange, onStart }) {
         >
           <option value="e">Euler (e)</option>
           <option value="sqrt2">Square root of 2 (√2)</option>
+          {/* NUEVA OPCIÓN: Golden Ratio */}
+          <option value="golden">Golden ratio (φ)</option>
         </select>
       </label>
 
@@ -109,6 +121,7 @@ export default function SetupScreen({ config, onChange, onStart }) {
   );
 }
 
+// Los estilos permanecen exactamente iguales (no se modifican)
 const styles = {
   container: {
     minHeight: "100dvh",
